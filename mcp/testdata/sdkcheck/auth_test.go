@@ -112,3 +112,24 @@ func TestCharacterizationWrappedJSONRPCErrorDataLoss(t *testing.T) {
 		t.Fatalf("wrapped SDK error characterization changed: %s", raw)
 	}
 }
+
+func TestCharacterizationNullIDErrorFraming(t *testing.T) {
+	// Arrange: JSON-RPC errors without a known request ID use an explicit null.
+	const frame = `{"jsonrpc":"2.0","id":null,"error":{"code":-32600,"message":"invalid request"}}`
+
+	// Act.
+	msg, err := jsonrpc.DecodeMessage([]byte(frame))
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw, err := jsonrpc.EncodeMessage(msg)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Assert.
+	fields := object(t, raw)
+	if string(fields["id"]) != "null" || fields["error"] == nil || fields["result"] != nil {
+		t.Fatalf("invalid error response: %s", raw)
+	}
+}
