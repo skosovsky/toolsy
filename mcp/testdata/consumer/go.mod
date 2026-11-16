@@ -3,7 +3,7 @@ module github.com/skosovsky/toolsy/mcp/testdata/consumer
 go 1.27.1
 
 require (
-	github.com/modelcontextprotocol/go-sdk v1.8.0
+	github.com/modelcontextprotocol/go-sdk v1.8.1-0.20261113120057-0fa5e8407aa3
 	github.com/skosovsky/toolsy v0.0.0
 	github.com/skosovsky/toolsy/mcp v0.0.0
 )
@@ -22,9 +22,6 @@ require (
 )
 
 // Local source replacements test the unpublished candidate without go.work.
-// The SDK replacement matches the MCP module dependency.
 replace github.com/skosovsky/toolsy => ../../../
 
 replace github.com/skosovsky/toolsy/mcp => ../../
-
-replace github.com/modelcontextprotocol/go-sdk => github.com/skosovsky/go-sdk v1.8.1-0.20261013081052-4a7b89fe086f

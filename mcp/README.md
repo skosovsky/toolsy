@@ -1,11 +1,9 @@
 # MCP integration through the official Go SDK
 
-`github.com/skosovsky/toolsy/mcp` is an optional adapter over the published
-`github.com/modelcontextprotocol/go-sdk v1.8.0`, replaced by
-`github.com/skosovsky/go-sdk v1.8.1-0.20261013081052-4a7b89fe086f`.
-Consumers must add the same `replace` to their main module: Go does not inherit
-dependency replacements. The core module has no MCP
-SDK dependency. Client import and server export can be used independently.
+`github.com/skosovsky/toolsy/mcp` is an optional adapter over the official
+`github.com/modelcontextprotocol/go-sdk v1.8.1-0.20261113120057-0fa5e8407aa3`, which includes
+[the JSON decoding optimization](https://github.com/modelcontextprotocol/go-sdk/pull/1454).
+Consumers need no SDK replacement. The core module has no MCP SDK dependency. Client import and server export can be used independently.
 This is a breaking migration; it does not promise lossless wire preservation.
 
 ## Client import
@@ -98,11 +96,9 @@ These are accepted dependency limitations, not claims of upstream fixes:
 | Generic AddTool numeric conversion | [#1201](https://github.com/modelcontextprotocol/go-sdk/issues/1201), [#1302](https://github.com/modelcontextprotocol/go-sdk/pull/1302); adapter uses raw Server.AddTool |
 | Unknown result fields disappear; duplicate keys/tags are permissive | DTO and actual HTTP characterization tests; no separately verified issue |
 | SDK TTL cache returns shared pointers, no public per-call bypass | `TestCharacterizationCatalogCacheAliasing`; adapter clones DTOs but Discover is not force-refresh |
-| SDK mutates call parameters | `TestCharacterizationCallParamsMutation`; adapter passes owned arguments/rounds |
 | No public pre-Await completion hook | Sending middleware retires after SDK method returns; progress scheduled after wire terminal but before that point can be accepted. No strict wire-terminal guarantee |
 | No public subscription ACK/filter/ID/error handle | SDK owns automatic listen/ACK and reconnect behavior; public Subscribe/Unsubscribe manage SDK-owned listening, and unsupported filters may be narrowed without a typed capability error (SDK-only lifecycle characterization); adapter Updates is local revocation, not a subscription handle. Direct public Subscribe/Unsubscribe delegates resource subscriptions. A stream whose subscription handler rejects may still make public Subscribe return nil; the SDK marker remains and the next Subscribe can return nil without reopening; host Unsubscribe clears it (TestCharacterizationSubscriptionFailureIsNotReportedOrRetried). No separate upstream issue confirmed |
 | Wrapped JSON-RPC error Data is omitted | `TestCharacterizationWrappedJSONRPCErrorDataLoss` uses SDK public Encode/DecodeMessage only; code/outer safe message survive. Explicit host `ExportConfig.ErrorMapper` returns an owned bounded top-level public jsonrpc.Error with approved data; default raw causes/data remain private. No separate upstream issue confirmed |
-| OAuth connection closure can collapse typed authorization causes | `TestCharacterizationOAuthClosureCauseCollapse`; SDK ErrConnectionClosed survives but a callback cancellation cause may become text only. Host must track callback/context cancellation independently; no separate upstream issue confirmed |
 | Wait has no cancellable observer variant | One observer per observed connection remains until host session closes, even after importer.Close; host must dispose the session |
 | SDK CommandTransport owns child, not a process-tree supervisor | Hosts requiring descendant cleanup/stderr budgets must supply a supervisor through SDK IOTransport; no former tree-cleanup guarantee is claimed |
 
@@ -111,16 +107,16 @@ Do not feed numeric tokens requiring precision beyond the SDK's representation t
 these paths. Input rejected before loss can be handled by host/domain validation;
 already rounded inbound results cannot be reliably detected or repaired.
 
-The pinned fork preserves large numeric JSON-RPC IDs, structured content numbers
-and explicit structured-content nulls; SDK-only characterization covers these paths.
+The pinned SDK preserves large JSON-RPC IDs written as decimal integers,
+structured content numbers and explicit structured-content nulls. It may round
+IDs written in exponential notation and rejects error responses with `id: null`.
 
-On upgrade: pin the SDK version/replacement in the optional module and test fixtures;
+On upgrade: pin the SDK version in the optional module and test fixtures;
 run the characterization suite first, inspect changed observations and upstream
 issues, update accepted constraints deliberately, then run all adapter contracts,
 GOWORK=off consumers, examples, root/nested tests and lint. A newly passing upstream
 case should remove its limitation, not silently leave stale characterization.
-Keep the SDK replacement explicit; do not add a parser, wrap Connection or install
-a bypass transport.
+Do not add a parser, wrap Connection or install a bypass transport.
 
 ## Migration and verification
 
@@ -173,6 +169,6 @@ Returning nil keeps normal safe errors. The adapter copies Data and bounds combi
 message/data bytes; invalid JSON or over-budget diagnostics fail safely without
 retry. Do not forward raw cause messages/data by default: they may contain secrets.
 Inbound protocol errors retain public code/data in BridgeError's inspectable cause.
-SDK v1.8.0 drops Data when an error is wrapped; its public top-level Error supports
+The SDK drops Data when an error is wrapped; its public top-level Error supports
 safe host projection without a transport/parser fork. Local Go causes cannot be
 serialized across a wire; hosts can inspect them inside ErrorMapper.

@@ -90,7 +90,7 @@ func TestCharacterizationJSONRPCIDs(t *testing.T) {
 	for _, fixture := range []struct{ name, input, observed string }{
 		{"integer", exactInteger, exactInteger},
 		{"string", `"9007199254740993"`, `"9007199254740993"`},
-		{"exponent", "9.007199254740993e15", exactInteger},
+		{"exponent", "9.007199254740993e15", roundedInteger},
 	} {
 		t.Run(fixture.name, func(t *testing.T) {
 			// Act.
@@ -313,7 +313,7 @@ func checkMRTR(t *testing.T, disabled bool, wantCalls int32) {
 	}
 }
 
-func TestCharacterizationCallParamsMutation(t *testing.T) {
+func TestCharacterizationCallParamsOwnership(t *testing.T) {
 	// Arrange: caller-owned params; nil Arguments is allowed by the SDK.
 	server := mcp.NewServer(&mcp.Implementation{Name: "params", Version: "1"}, nil)
 	server.AddTool(&mcp.Tool{Name: "probe", InputSchema: json.RawMessage(`{"type":"object"}`)},
@@ -325,12 +325,12 @@ func TestCharacterizationCallParamsMutation(t *testing.T) {
 	before := string(marshal(t, params))
 	// Act.
 	_, err := session.CallTool(t.Context(), params)
-	// Assert: SDK modifies arguments and protocol metadata on caller-owned params.
+	// Assert: SDK leaves caller-owned params unchanged.
 	if err != nil {
 		t.Fatal(err)
 	}
-	if string(marshal(t, params)) == before || params.Arguments == nil || params.Meta == nil {
-		t.Fatal("reassess SDK params mutation")
+	if string(marshal(t, params)) != before || params.Arguments != nil || params.Meta != nil {
+		t.Fatal("SDK modified caller-owned params")
 	}
 }
 

@@ -3,7 +3,7 @@ module github.com/skosovsky/toolsy/mcp/testdata/sdkcheck
 go 1.27.1
 
 require (
-	github.com/modelcontextprotocol/go-sdk v1.8.0
+	github.com/modelcontextprotocol/go-sdk v1.8.1-0.20261113120057-0fa5e8407aa3
 	golang.org/x/oauth2 v0.35.0
 )
 
@@ -16,5 +16,3 @@ require (
 	golang.org/x/sys v0.41.0 // indirect
 	golang.org/x/time v0.15.0 // indirect
 )
-
-replace github.com/modelcontextprotocol/go-sdk => github.com/skosovsky/go-sdk v1.8.1-0.20261013081052-4a7b89fe086f

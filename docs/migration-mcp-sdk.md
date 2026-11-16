@@ -17,7 +17,7 @@ as in `mcp/testdata/consumer/go.mod`, with `GOWORK=off`.
 | WithToolPolicyMapper | ImportConfig.Classify returning explicit trusted core options |
 | DiscoveryGeneration, Invalidations | Snapshot.Generation and Importer.Updates; stale proxies reject dispatch and replay |
 | ComputeSnapshotDigest | Snapshot.Digest: new SDK-visible domain, host identity + generation; discard old wire digest identities |
-| Listen, Subscription handles, ACK/filter retirement | SDK subscription methods and notification options; no equivalent public ACK/filter/error handle in v1.8.0 |
+| Listen, Subscription handles, ACK/filter retirement | SDK subscription methods and notification options; no equivalent public ACK/filter/error handle in the pinned SDK |
 | ExtensionRegistry/Codec | Host-owned domain codecs and SDK-supported extension/metadata APIs; no duplicate wire registry |
 | HTTPError/auth decorators | SDK OAuth or host HTTPClient; BridgeError retains causes without printing remote secrets |
 | server direction (new) | Export(scopedView, ExportConfig) returns official SDK Server |
@@ -54,7 +54,7 @@ A host supervisor may use SDK IOTransport for required tree/stderr/total-byte li
 
 See [accepted SDK limitations and upgrade steps](../mcp/README.md#sdk-limitations-and-upgrade-contract).
 Numbers, explicit null/raw tokens and unknown wire fields are not losslessly retained
-on v1.8.0; progress retirement is after SDK method completion, and subscription ACK
+on the pinned SDK; progress retirement is after SDK method completion, and subscription ACK
 lifecycle has no equivalent public handle. These are dependency constraints, not
 permission to weaken core execution boundaries or silently discard SDK-visible data.
 
@@ -80,5 +80,5 @@ its message/data can be untrusted secrets and must not be logged automatically.
 
 For outbound protocol Data use the trusted ExportConfig.ErrorMapper to return
 a top-level public jsonrpc.Error with safe message/data. Default safe wrapping
-retains code but SDK v1.8.0 omits wrapped Data. Raw domain causes are never
+retains code but the pinned SDK omits wrapped Data. Raw domain causes are never
 published automatically; mapped diagnostics are owned and bounded.

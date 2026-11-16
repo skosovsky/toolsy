@@ -36,7 +36,7 @@ func (h *cancelledOAuth) Authorize(ctx context.Context, _ *http.Request, respons
 	return ctx.Err()
 }
 
-func TestCharacterizationOAuthClosureCauseCollapse(t *testing.T) {
+func TestCharacterizationOAuthClosurePreservesCause(t *testing.T) {
 	// Arrange: start an authenticated SDK session, then cancel authorization during a call.
 	server := sdk.NewServer(&sdk.Implementation{Name: "cause-probe", Version: "1"}, nil)
 	handler := auth.RequireBearerToken(func(_ context.Context, token string, _ *http.Request) (*auth.TokenInfo, error) {
@@ -73,9 +73,9 @@ func TestCharacterizationOAuthClosureCauseCollapse(t *testing.T) {
 		t.Fatal("SDK auth cancellation did not close the session")
 	}
 	_, second := session.ListTools(t.Context(), nil)
-	// Assert: typed cancellation is not recoverable through a closed session's cause chain.
+	// Assert: the closed session retains the typed cancellation cause.
 	if first == nil || !errors.Is(ctx.Err(), context.Canceled) || !errors.Is(second, sdk.ErrConnectionClosed) ||
-		errors.Is(second, context.Canceled) {
+		!errors.Is(second, context.Canceled) {
 		t.Fatalf("SDK OAuth closure characterization changed: first=%v second=%v context=%v", first, second, ctx.Err())
 	}
 }
@@ -114,22 +114,14 @@ func TestCharacterizationWrappedJSONRPCErrorDataLoss(t *testing.T) {
 }
 
 func TestCharacterizationNullIDErrorFraming(t *testing.T) {
-	// Arrange: JSON-RPC errors without a known request ID use an explicit null.
+	// Arrange: an error response without a known request ID.
 	const frame = `{"jsonrpc":"2.0","id":null,"error":{"code":-32600,"message":"invalid request"}}`
 
 	// Act.
-	msg, err := jsonrpc.DecodeMessage([]byte(frame))
-	if err != nil {
-		t.Fatal(err)
-	}
-	raw, err := jsonrpc.EncodeMessage(msg)
-	if err != nil {
-		t.Fatal(err)
-	}
+	_, err := jsonrpc.DecodeMessage([]byte(frame))
 
-	// Assert.
-	fields := object(t, raw)
-	if string(fields["id"]) != "null" || fields["error"] == nil || fields["result"] != nil {
-		t.Fatalf("invalid error response: %s", raw)
+	// Assert: upstream rejects error responses with a null ID.
+	if err == nil || err.Error() != "invalid request" {
+		t.Fatalf("decode error = %v, want invalid request", err)
 	}
 }
