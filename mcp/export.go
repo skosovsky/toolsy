@@ -42,6 +42,9 @@ type ExportConfig struct {
 	ErrorMapper    func(context.Context, sdk.Request, error) *jsonrpc.Error
 	MaxResultBytes int
 	MaxChunks      int
+	// MaxInlineFileBytes enables MCP Files and limits the total decoded bytes
+	// per tools/call. Zero keeps Files disabled. The host limits request bodies.
+	MaxInlineFileBytes int64
 }
 
 // Export publishes an explicit selection from a scoped RegistryView through
@@ -61,11 +64,25 @@ func Export(view *toolsy.RegistryView, config ExportConfig) (*sdk.Server, error)
 	if config.MaxResultBytes < 1 || config.MaxChunks < 1 {
 		return nil, errors.New("mcp export limits must be positive")
 	}
+	if config.MaxInlineFileBytes < 0 {
+		return nil, errors.New("mcp export inline file limit must be non-negative")
+	}
 	selected, err := selectExportManifests(view, config)
 	if err != nil {
 		return nil, err
 	}
-	server := sdk.NewServer(config.Implementation, config.ServerOptions)
+	fileTools := make(map[string]struct{})
+	for _, entry := range selected {
+		if entry.files != nil {
+			fileTools[entry.manifest.Name] = struct{}{}
+		}
+	}
+	server := sdk.NewServer(config.Implementation, fileServerOptions(config.ServerOptions))
+	if config.MaxInlineFileBytes > 0 {
+		server.AddReceivingMiddleware(func(next sdk.MethodHandler) sdk.MethodHandler {
+			return withFilesDiscovery(config.MaxInlineFileBytes, next)
+		})
+	}
 	// Authenticate discovery and direct invocation against the same host scope.
 	server.AddReceivingMiddleware(func(next sdk.MethodHandler) sdk.MethodHandler {
 		return func(ctx context.Context, method string, req sdk.Request) (sdk.Result, error) {
@@ -79,15 +96,11 @@ func Export(view *toolsy.RegistryView, config ExportConfig) (*sdk.Server, error)
 			if err != nil {
 				return nil, mapExportError(ctx, req, err, config)
 			}
-			return result, nil
+			return filterFileTools(req, result, fileTools), nil
 		}
 	})
 	for _, entry := range selected {
 		manifest := entry.manifest
-		input, err := json.Marshal(manifest.Parameters)
-		if err != nil {
-			return nil, err
-		}
 		var output any
 		if manifest.OutputSchema != nil {
 			raw, err := json.Marshal(manifest.OutputSchema)
@@ -103,7 +116,7 @@ func Export(view *toolsy.RegistryView, config ExportConfig) (*sdk.Server, error)
 			&sdk.Tool{ //nolint:exhaustruct_v5 // Optional payload fields and zero-value synchronization are deliberate.
 				Name:         manifest.Name,
 				Description:  manifest.Description,
-				InputSchema:  json.RawMessage(input),
+				InputSchema:  json.RawMessage(entry.input),
 				OutputSchema: output,
 			},
 			func(ctx context.Context, req *sdk.CallToolRequest) (*sdk.CallToolResult, error) {
@@ -118,6 +131,8 @@ type exportEntry struct {
 	manifest  toolsy.ToolManifest
 	snapshots toolsy.ManifestSet
 	output    *tekuri.Schema
+	input     []byte
+	files     *inlineExportSchema
 }
 
 func selectExportManifests(view *toolsy.RegistryView, config ExportConfig) ([]exportEntry, error) {
@@ -141,7 +156,21 @@ func selectExportManifests(view *toolsy.RegistryView, config ExportConfig) ([]ex
 		if snapshotErr != nil {
 			return nil, snapshotErr
 		}
-		selected = append(selected, exportEntry{manifest: manifest, snapshots: snapshots, output: output})
+		input, marshalErr := json.Marshal(manifest.Parameters)
+		if marshalErr != nil {
+			return nil, marshalErr
+		}
+		var files *inlineExportSchema
+		if config.MaxInlineFileBytes > 0 {
+			files, err = compileInlineFiles(input)
+			if err != nil {
+				return nil, &BridgeError{Kind: "inline file schema", Cause: err}
+			}
+		}
+		selected = append(
+			selected,
+			exportEntry{manifest: manifest, snapshots: snapshots, output: output, input: input, files: files},
+		)
 	}
 	return selected, nil
 }
@@ -154,7 +183,7 @@ func validateExportManifest(manifest toolsy.ToolManifest, config ExportConfig) (
 	if manifest.RequiresConfirmation && config.Control == nil {
 		return nil, &BridgeError{Kind: "confirmation requires host control mapping", Cause: ErrUnsupported}
 	}
-	if manifest.Parameters == nil || manifest.Parameters["type"] != "object" {
+	if manifest.Parameters == nil || manifest.Parameters["type"] != jsonSchemaObject {
 		return nil, ErrUnsupported
 	}
 	if _, err := jsonschemax.Compile(manifest.Parameters); err != nil {
@@ -172,11 +201,25 @@ func validateExportManifest(manifest toolsy.ToolManifest, config ExportConfig) (
 
 func exportCall(ctx context.Context, view *toolsy.RegistryView, config ExportConfig,
 	entry exportEntry, req *sdk.CallToolRequest) (*sdk.CallToolResult, error) {
-	manifest := entry.manifest
 	identity, err := config.Resolve(ctx, req)
 	if err != nil {
 		return nil, &BridgeError{Kind: "export authority", Cause: err}
 	}
+	if entry.files != nil && !validInlineFiles(entry.files, config.MaxInlineFileBytes, req) {
+		return &sdk.CallToolResult{ //nolint:exhaustruct_v5 // Only the safe tool error is projected.
+			IsError: true, Content: []sdk.Content{
+				&sdk.TextContent{
+					Text: invalidInlineFilesMessage, Meta: nil, Annotations: nil,
+				},
+			},
+		}, nil
+	}
+	return executeExportCall(ctx, view, config, entry, req, identity)
+}
+
+func executeExportCall(ctx context.Context, view *toolsy.RegistryView, config ExportConfig,
+	entry exportEntry, req *sdk.CallToolRequest, identity toolsy.CallContext) (*sdk.CallToolResult, error) {
+	manifest := entry.manifest
 	// Always replace model/remote call metadata with host authority and local IDs.
 	call := toolsy.ToolCall{ //nolint:exhaustruct_v5 // Optional payload fields and zero-value synchronization are deliberate.
 		ToolName:    manifest.Name,
@@ -190,6 +233,7 @@ func exportCall(ctx context.Context, view *toolsy.RegistryView, config ExportCon
 		config: config,
 		req:    req,
 	}
+	var err error
 	if config.Session != nil {
 		session, sessionErr := config.Session(ctx, view)
 		if sessionErr != nil {

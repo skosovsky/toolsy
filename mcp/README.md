@@ -86,6 +86,48 @@ not itself an approval engine. Binary/application attachments and other audience
 need an explicit projection. Collection is bounded (1024 chunks, 8 MiB data by
 default). Delivery failure after an effect never causes adapter retry/resend.
 
+### Receiving inline files
+
+Set `ExportConfig.MaxInlineFileBytes` to a positive decoded-byte budget per call.
+Discovery advertises `io.modelcontextprotocol/files` with `maxInlineBytes` on MCP
+2026-07-28 and later. Zero disables the adapter extension. Declare Files with
+empty settings when the host lists tools. Inline calls can omit Files from
+client capabilities. Clients that omit Files from `tools/list` see the regular
+catalog with file tools filtered out. Continue through SDK pagination cursors
+even if a page becomes empty.
+
+Start with `mcp.InlineFileInputSchema()` for the marked argument object. Set
+its `x-mcp-file` settings to e.g. `{"maxSize":65536,"accept":["application/pdf",".txt"]}`.
+Register the resulting schema with the tool. The export publishes the same
+schema that core validates. You can also author the draft's explicit
+`FileInput` shape directly. Use the marker in properties, array items, and
+branches such as `anyOf` and `oneOf` of Draft 2020-12 schemas. Local static
+references are supported from those positions. Define any additional business
+constraints in the manifest. For example, use `"required": ["digest"]` on a
+marked schema alongside the required `id`, `mimeType` and `size` to require a
+SHA-256 digest. A supplied digest is checked even
+when optional. `accept` is a picker hint. To restrict MIME types, put an
+`enum` on `mimeType`. Define the allowed wire properties explicitly if your
+schema sets `additionalProperties` to false. Numeric arguments for these tools
+are subject to a defensive schema-validation bound of 4096 characters per
+number and an absolute exponent of 4096.
+
+Use the SDK's `StreamableHTTPOptions.MaxRequestBodyBytes` to bound the whole
+HTTP request before JSON decoding. Allow room for the approximately 4/3 base64
+expansion and the rest of the JSON body. Per-file `maxSize` and the decoded
+call budget apply independently of the transport limit. The application can
+unmarshal the validated argument into its own type whose `data` field is a
+`[]byte`. See the [attachment example](export_files_example_test.go) for a
+PDF and a text file using the same type and export configuration.
+
+The host chooses the file and authorizes its disclosure to this server. Core
+policy and approval still gate the tool call. The application owns processing,
+storage, and effects. Keep raw request bodies and tool inputs out of host diagnostics.
+The adapter implements the inline-receive subset of the
+[draft File Uploads and Downloads Extension](https://github.com/modelcontextprotocol/experimental-ext-file-uploads/blob/8a859b8f268926fe4beb84d78565e7cc6f9fa617/specification/draft/file-uploads.md)
+and returns a safe tool error for requests that require out-of-band transfer.
+Client import and download workflows are outside this subset.
+
 ## SDK limitations and upgrade contract
 
 These are accepted dependency limitations, not claims of upstream fixes:
