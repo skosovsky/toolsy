@@ -153,7 +153,7 @@ func TestOperationFaultCancellationAndPanicRemainUnknown(t *testing.T) {
 			defer cancel()
 			call := PreparedCall{Manifest: ToolManifest{Name: "write"}}
 			var commits, terminals int
-			//nolint:unparam // Producer deliberately ignores callback failures to test sticky rejection.
+			// Producer deliberately ignores callback failures to test sticky rejection.
 			invoke := func(yield func(Chunk) error) error {
 				commits++ // external write can precede cancellation/output failure.
 				switch scenario {
@@ -170,7 +170,6 @@ func TestOperationFaultCancellationAndPanicRemainUnknown(t *testing.T) {
 				}
 				return nil
 			}
-			//nolint:unparam // The public Chunk consumer contract requires an error result.
 			consume := func(c Chunk) error {
 				if c.Event == EventResult {
 					terminals++

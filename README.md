@@ -5,7 +5,7 @@ Universal AI Tool Engine for Go: build tools from typed handlers, expose JSON Sc
 [![Go Reference](https://pkg.go.dev/badge/github.com/skosovsky/toolsy.svg)](https://pkg.go.dev/github.com/skosovsky/toolsy)
 [![Build Status](https://github.com/skosovsky/toolsy/workflows/Go/badge.svg)](https://github.com/skosovsky/toolsy/actions)
 
-Go 1.27.1+ · [License](LICENSE)
+Go 1.27.5+ · [License](LICENSE)
 
 ## Quick start
 

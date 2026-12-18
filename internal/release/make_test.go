@@ -253,7 +253,7 @@ func TestMakeVulnerableModuleStopsRelease(t *testing.T) {
 	tool := filepath.Join(root, "govulncheck")
 	write(t, tool, []byte(`#!/bin/sh
 if [ "$3" = -version ]; then
-  echo 'Scanner: govulncheck@v1.8.0'
+  echo 'Scanner: govulncheck@v1.11.0'
   echo 'DB updated: 2026-12-18'
   exit 0
 fi

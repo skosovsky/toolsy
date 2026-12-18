@@ -1,6 +1,6 @@
 module github.com/skosovsky/toolsy/contracts/graphql
 
-go 1.27.1
+go 1.27.5
 
 require (
 	github.com/skosovsky/toolsy v0.0.0
@@ -10,9 +10,9 @@ require (
 
 require (
 	github.com/agnivade/levenshtein v1.2.1 // indirect
-	github.com/google/jsonschema-go v0.4.3 // indirect
+	github.com/google/jsonschema-go v0.4.4 // indirect
 	github.com/santhosh-tekuri/jsonschema/v6 v6.0.3 // indirect
-	golang.org/x/text v0.42.0 // indirect
+	golang.org/x/text v0.45.0 // indirect
 )
 
 replace (

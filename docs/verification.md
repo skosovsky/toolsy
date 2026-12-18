@@ -11,7 +11,7 @@ GOWORK=off. The release matrix is documented in the [runbook](release/runbook.md
 | `make test-integration` | Files with integration build tag; execute TestIntegration… functions only. |
 | `make test-e2e` | Files with e2e build tag; execute TestE2E… functions only. |
 | `make test-live` | Files with live build tag; execute TestLive… functions only, including paid calls. |
-| `make vuln` | Check govulncheck v1.8.0 and its database timestamp, then scan all modules. |
+| `make vuln` | Check govulncheck v1.11.0 and its database timestamp, then scan all modules. |
 | `make lint` | Formatting diff and lint without rewriting files. |
 | `make fix` | Go fix, formatting and lint fixes; modifies files. |
 | `make fuzz` | Every discovered fuzz function separately, 30 seconds per function. |
@@ -47,6 +47,57 @@ Successful benchmarks have a start event without a final pass in Go JSON.
 Do not set GOFLAGS that change selection or repeat tests, including -cpu.
 Tagged suites must run every selected test. A skip in integration, e2e or live fails the gate.
 
+## Reproducible graph checks
+
+The 2026-12-18 baseline compares the published v0.20.9 tree (8fa7328,
+versioned Toolsy dependencies) with development main (533fb2d, local
+replacements confined to this repository). Both use Go 1.27.1 and
+golangci-lint 2.14.0. The target uses Go 1.27.5, golangci-lint 2.16.0
+and govulncheck 1.11.0. Record the scanner database timestamp on every run.
+CI uses actions/checkout v7.0.1 and actions/setup-go v7.1.0.
+Check the linter configuration with `golangci-lint config verify`.
+
+| Scope | Tracked module directories |
+|---|---|
+| Workspace | `.`, `adapters/sandbox/docker`, `adapters/sandbox/e2b`, `adapters/sandbox/host`, `adapters/sandbox/starlark`, `adapters/sandbox/wazero` |
+| Workspace | `agents`, `contracts/graphql`, `contracts/grpc`, `contracts/openapi`, `examples/host_dispatch_integration`, `examples/resiliency`, `ext/toolsyotel`, `mcp` |
+| Outside go.work | `mcp/testdata/consumer`, `mcp/testdata/sdkcheck` |
+| Workspace | `toolkits/document`, `toolkits/fstool`, `toolkits/httptool`, `toolkits/human`, `toolkits/mail`, `toolkits/memory` |
+| Workspace | `toolkits/prompts`, `toolkits/rag`, `toolkits/sqltool`, `toolkits/timetool`, `toolkits/web` |
+
+Compare `make modules` with tracked go.mod directories and update this
+inventory whenever a module is added. Run these commands in each of the
+27 directories on the baseline and after each dependency update group.
+
+```sh
+export GOWORK=off
+go mod tidy -diff
+go mod verify
+go list -m all
+go list -deps -test ./...
+go test -mod=readonly -count=1 -race ./...
+go vet ./...
+golangci-lint run --allow-serial-runners ./...
+govulncheck ./...
+```
+
+Run the Make integration and e2e profiles separately on isolated resources.
+On the original 25-module workspace compare the Go 1.27.1 scan with Go
+1.27.5, then with x/net v0.64.0 in a disposable workspace only. The actual
+module graphs target x/net v0.65.0, mimetype v1.4.16, validator v10.30.6,
+google/jsonschema-go v0.4.4, santhosh-tekuri/jsonschema/v6 v6.0.3,
+x/mod v0.44.0, x/text v0.45.0, x/crypto v0.62.0, x/sync v0.25.0,
+x/sys v0.51.0, x/term v0.49.0, x/time v0.16.0, x/tools v0.54.0,
+go.yaml.in/yaml/v3 v3.0.6 and gopkg.in/yaml.v3 v3.0.1 where selected.
+Use `go list -m all` to check selected versions after minimal version selection.
+
+A fresh external module must resolve the versioned archives without a workspace
+or replacements. Import only the core, construct a registry offline, run
+`toolsy-gen` twice and compare the outputs. Inspect the compiled dependency
+list for both schema engines and x/text. The core must not pull in the MCP
+SDK, telemetry SDKs or database drivers. Missing versions and unexpected
+replacements fail verification.
+
 ## Toolsy prerequisites and modules
 
 Every discovered module is tested and published, including both example modules.
@@ -72,7 +123,7 @@ package. Release e2e tests use disposable source and bare repositories; artifact
 tests resolve all modules through a temporary file proxy without development
 replacements. They never publish to the production remote.
 
-CI pins Go 1.27.2 and golangci-lint 2.14.0. Local commands use tools from PATH.
+CI pins Go 1.27.5 and golangci-lint 2.16.0. Local commands use tools from PATH.
 The full release matrix also runs live tests, vulnerability checks, coverage,
 fuzz campaigns and benchmarks. Account for any costs on each distinct tree.
 Historical reports retain their original commands and receipts.

@@ -1,6 +1,23 @@
 # Changelog
 
-## Unreleased (task31/task32/task33/task34 contracts)
+## Unreleased
+
+- Build and rebuild applications with Go 1.27.5 or later. See the
+  [verification matrix](docs/verification.md).
+- As of 2026-12-18 the optional [MCP adapter](mcp/README.md) uses the
+  official Go SDK. Compose client options with `ComposeClient`, install the
+  hooks before connecting, bind the host's authenticated SDK session and
+  call `Importer.Discover`. The host owns the transport and session lifetime.
+  Server export is independent of client import. The core requires no SDK.
+
+## Historical notes through 2026-12-09
+
+The task numbers and draft version labels below identify earlier design
+milestones. The earlier custom MCP client and its wire contracts were
+superseded by the SDK adapter before v0.20.9. They do not describe the
+published v0.20.9 client.
+
+## Tasks 31–34
 
 ### Breaking
 

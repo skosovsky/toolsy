@@ -96,18 +96,18 @@ func TestValidateWireJSON_BoundsAndValidity(t *testing.T) {
 		// Arrange
 		raw, err := json.Marshal(value)
 		require.NoError(t, err)
-		for _, cap := range []int{0, 1, len(raw) - 1, len(raw), len(raw) + 1} {
+		for _, maxBytes := range []int{0, 1, len(raw) - 1, len(raw), len(raw) + 1} {
 			// Act
-			got, err := ValidateWireJSON(raw, cap)
+			got, err := ValidateWireJSON(raw, maxBytes)
 			// Assert
-			if cap > 0 && len(raw) > cap {
+			if maxBytes > 0 && len(raw) > maxBytes {
 				require.Error(t, err)
 				require.Nil(t, got)
 				var limit *WireLimitError
 				require.ErrorAs(t, err, &limit)
 				require.ErrorIs(t, err, toolsy.ErrValidation)
 				require.Equal(t, len(raw), limit.Size)
-				require.Equal(t, cap, limit.Limit)
+				require.Equal(t, maxBytes, limit.Limit)
 			} else {
 				require.NoError(t, err)
 				require.True(t, json.Valid(got))

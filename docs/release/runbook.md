@@ -1,6 +1,6 @@
 # Releasing toolsy
 
-Use Bash, Git with `show-ref --exists`, Python 3.10+, GNU Make, Go, golangci-lint and govulncheck v1.8.0.
+Use Bash, Git with `show-ref --exists`, Python 3.10+, GNU Make, Go, golangci-lint and govulncheck v1.11.0.
 Start on clean main. Preserve untracked work in the original repository and
 use a separate clone. Export GIT_ALLOW_PROTOCOL=https:file and append false
 values for commit.gpgSign, tag.gpgSign and push.gpgSign to the existing

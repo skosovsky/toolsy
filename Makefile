@@ -31,7 +31,7 @@ VULN_DB := https://vuln.go.dev
 vuln:
 	@info=$$(govulncheck -db "$(VULN_DB)" -version) || exit $$?; \
 	printf '%s\n' "$$info"; \
-	printf '%s\n' "$$info" | grep -Fxq 'Scanner: govulncheck@v1.8.0' && \
+	printf '%s\n' "$$info" | grep -Fxq 'Scanner: govulncheck@v1.11.0' && \
 	printf '%s\n' "$$info" | grep -Eq '^DB updated: [0-9]{4}-' || exit 1
 	@for module in $(MODULES); do \
 		printf '\n[vuln] %s\n' "$$module"; \

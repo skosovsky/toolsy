@@ -45,7 +45,7 @@ func TestGeneratedSourceSchemaExecutionParity(t *testing.T) {
 	writeFile(
 		t,
 		filepath.Join(dir, "go.mod"),
-		"module fixture\n\ngo 1.27.1\n\nrequire github.com/skosovsky/toolsy v0.0.0\nreplace github.com/skosovsky/toolsy => "+repoLink+"\n",
+		"module fixture\n\ngo 1.27.5\n\nrequire github.com/skosovsky/toolsy v0.0.0\nreplace github.com/skosovsky/toolsy => "+repoLink+"\n",
 	)
 	for _, name := range []string{"loose", "strict"} {
 		constraints := ""

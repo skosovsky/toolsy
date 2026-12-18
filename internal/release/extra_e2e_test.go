@@ -53,7 +53,7 @@ func TestE2EReleaseCancelPreservesCaller(t *testing.T) {
 func TestE2EReleaseRejectsWrongModulePath(t *testing.T) {
 	// Arrange.
 	f := newReleaseFixture(t)
-	write(t, filepath.Join(f.repo, "packages/test/go.mod"), []byte("module example.invalid/wrong\n\ngo 1.27.1\n"))
+	write(t, filepath.Join(f.repo, "packages/test/go.mod"), []byte("module example.invalid/wrong\n\ngo 1.27.5\n"))
 	command(t, f.repo, nil, "git", "add", ".")
 	command(t, f.repo, nil, "git", "commit", "--no-gpg-sign", "-m", "invalid module")
 	source := command(t, f.repo, nil, "git", "rev-parse", "HEAD")
