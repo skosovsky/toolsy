@@ -367,7 +367,14 @@ func TestViewStorageEnvelope(t *testing.T) {
 
 			Workspace string `json:"workspace"`
 		}
-		data, encodeErr := json.Marshal(embedded{original.View, original.Workspace})
+		// Model the old flat wire without promoting the new MarshalJSON.
+		type legacySnapshot RegistryViewSnapshot
+		type legacy struct {
+			legacySnapshot
+
+			Workspace string `json:"workspace"`
+		}
+		data, encodeErr := json.Marshal(legacy{legacySnapshot(original.View), original.Workspace})
 		require.NoError(t, encodeErr)
 		require.Error(t, json.Unmarshal(data, &embedded{}))
 	})
@@ -529,4 +536,67 @@ func TestViewIdentityUnicodeRoundTrip(t *testing.T) {
 	// Assert.
 	require.NoError(t, err)
 	require.Equal(t, view.Snapshot(), restored)
+}
+
+func TestManifestBindingRejectsAmbiguousFields(t *testing.T) {
+	// Arrange.
+	invalid := string([]byte{0xff})
+	for _, tc := range []struct {
+		description string
+		option      ToolOption
+	}{
+		{"p\x00x", WithVersion("1")}, {"p", WithVersion("x\x001")}, {"p", WithTags(invalid)}, {"p", WithRequirements(ToolRequirements{Permissions: []Permission{Permission(invalid)}})},
+	} {
+		tool, err := NewTool(
+			"pay",
+			tc.description,
+			func(context.Context, *RunEnv, struct{}) (string, error) { return "paid", nil },
+			tc.option,
+		)
+		require.NoError(t, err)
+		reg := mustBuildRegistry(t, []Tool{tool})
+		// Act.
+		_, viewErr := reg.View(RegistryViewSpec{ToolNames: reg.ToolNames()})
+		_, rootErr := NewSession(reg)
+		// Assert.
+		require.Error(t, viewErr)
+		require.Error(t, rootErr)
+	}
+}
+
+func TestBindingRejectsInvalidPolicyAndStorage(t *testing.T) {
+	// Arrange.
+	invalid := string([]byte{0xff})
+	reg, _ := payRegistry(t)
+	policy := PolicyFunc(func(context.Context, PolicyRequest) Decision { return AllowDecision() })
+	view, err := reg.View(RegistryViewSpec{Owner: "�"})
+	require.NoError(t, err)
+	session, err := view.NewSession()
+	require.NoError(t, err)
+	cp, err := session.ExportCheckpoint()
+	require.NoError(t, err)
+	// Act.
+	cp.Binding.View.Owner = invalid
+	_, viewErr := reg.View(RegistryViewSpec{Policy: policy, PolicyID: invalid})
+	_, rootErr := NewRegistryBuilder(WithPolicy(invalid, policy)).Build()
+	_, snapErr := json.Marshal(cp.Binding.View)
+	_, saveErr := json.Marshal(cp)
+	// Assert.
+	require.Error(t, viewErr)
+	require.Error(t, rootErr)
+	require.Error(t, snapErr)
+	require.Error(t, saveErr)
+}
+
+func TestBindingRejectsAmbiguousStateSchema(t *testing.T) {
+	// Arrange.
+	codecs := NewStateCodecRegistry()
+	for _, field := range []string{"a\x00b", string([]byte{0xff})} {
+		// Act.
+		err := RegisterJSONCodec[string](codecs, field)
+		schemaErr := codecs.RegisterFromPrototype("ok", "", WithStateSlotSchemaID(field))
+		// Assert.
+		require.Error(t, err)
+		require.Error(t, schemaErr)
+	}
 }

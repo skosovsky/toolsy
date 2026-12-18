@@ -4,6 +4,7 @@ import (
 	"context"
 	"maps"
 	"time"
+	"unicode/utf8"
 )
 
 // SchemaConfig contains JSON Schema generation settings for typed tools/extractors.
@@ -128,7 +129,7 @@ type registryOptions struct {
 	validator        Validator
 	policy           Policy
 	policyDigest     string
-	policyIDMissing  bool
+	policyIDInvalid  bool
 	policyInvalid    bool
 	view             RegistryViewSnapshot
 	onBefore         func(context.Context, ToolCall)
@@ -162,8 +163,8 @@ func WithPolicy(policyID string, p Policy) RegistryOption {
 			o.policyInvalid = true
 			return
 		}
-		if policyID == "" {
-			o.policyIDMissing = true
+		if policyID == "" || !utf8.ValidString(policyID) {
+			o.policyIDInvalid = true
 		}
 		o.policy = composePolicies(o.policy, p)
 		o.policyDigest = appendRegistryPolicyDigest(o.policyDigest, policyID)

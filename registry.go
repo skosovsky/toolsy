@@ -773,8 +773,8 @@ func validateRegistryPolicy(opts registryOptions) error {
 	if opts.policyInvalid {
 		return fmt.Errorf("%w: nil policy installed", ErrPolicyConfiguration)
 	}
-	if opts.policyIDMissing || (opts.policy != nil && opts.policyDigest == "") {
-		return errors.New("toolsy: registry policy id is required")
+	if opts.policyIDInvalid || (opts.policy != nil && opts.policyDigest == "") {
+		return errors.New("toolsy: nonempty UTF-8 registry policy id is required")
 	}
 	return nil
 }

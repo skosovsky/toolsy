@@ -154,6 +154,9 @@ func RegisterStateCodec[T any](r *StateCodecRegistry, key string, codec StateCod
 		return errors.New("toolsy: state codec must not be nil")
 	}
 	policy := stateSlotPolicy(opts)
+	if !validDigestField(key) || !validDigestField(policy.SchemaID) {
+		return NewValidationError("state key and schema ID must be UTF-8 without NUL")
+	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if r.frozen {
@@ -193,6 +196,9 @@ func (r *StateCodecRegistry) RegisterFromPrototype(key string, prototype any, op
 }
 
 func (r *StateCodecRegistry) registerReflectCodec(key string, typ reflect.Type, policy StateSlotPolicy) error {
+	if !validDigestField(key) || !validDigestField(policy.SchemaID) {
+		return NewValidationError("state key and schema ID must be UTF-8 without NUL")
+	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if r.frozen {

@@ -34,6 +34,17 @@ type SessionBinding struct {
 	StateSchemaDigest string               `json:"state_schema_digest,omitempty"`
 }
 
+// MarshalJSON rejects lossy strings before they can mask a changed binding.
+// Store bindings in named fields to avoid promoting this method to a host.
+func (b SessionBinding) MarshalJSON() ([]byte, error) {
+	if !validViewStrings(b.ToolNames) || !utf8.ValidString(b.ManifestDigest) || !utf8.ValidString(b.PolicyDigest) ||
+		!utf8.ValidString(b.StateSchemaDigest) {
+		return nil, NewValidationError("invalid session binding UTF-8")
+	}
+	type wire SessionBinding
+	return json.Marshal(wire(b))
+}
+
 // SessionCheckpoint is a state+binding checkpoint, not a full workflow continuation.
 // It excludes RunPolicy, call limits/counts, dependencies and external effects.
 // Hosts restore current authority and durable budgets explicitly.

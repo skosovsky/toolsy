@@ -140,3 +140,14 @@ caller wait for the same outstanding executions.
 View identity strings must be valid UTF-8 before hashing. Stored bindings
 and views reject malformed UTF-8 and unpaired surrogate escapes before JSON
 decoding can replace them with U+FFFD. A literal U+FFFD remains valid.
+
+Use named fields for stored SessionBinding values as well. JSON marshaling
+of a view or binding rejects invalid UTF-8 before encoding. Anonymous Go
+embedding promotes MarshalJSON and can silently omit adjacent host fields.
+Decode a legacy flat record with a host-owned wire struct, then store each
+Toolsy value in its own named field before starting the new writer.
+
+Policy IDs must be valid UTF-8. To keep the digest format unambiguous, raw
+NUL separators are forbidden in manifest name, description, version,
+completion policy, memory access mode, state slot key and state schema ID.
+Tags, schemas and permissions must encode losslessly as Unicode JSON.

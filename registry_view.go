@@ -9,7 +9,9 @@ import (
 	"fmt"
 	"hash"
 	"iter"
+	"reflect"
 	"slices"
+	"strings"
 	"unicode/utf8"
 )
 
@@ -43,6 +45,9 @@ type RegistryView struct {
 
 // View creates a durable capability view with its own policy layered over the root registry policy.
 func (r *Registry) View(spec RegistryViewSpec) (*RegistryView, error) {
+	if !utf8.ValidString(spec.PolicyID) {
+		return nil, NewValidationError("registry view policy id must be UTF-8")
+	}
 	if spec.Policy != nil && isNilValue(spec.Policy) {
 		return nil, fmt.Errorf("%w: nil view policy", ErrPolicyConfiguration)
 	}
@@ -319,16 +324,22 @@ func validViewStrings(values []string) bool {
 	return true
 }
 
-func registryViewSnapshotID(snapshot RegistryViewSnapshot) (string, error) {
+// MarshalJSON rejects lossy identity strings. Store snapshots in named fields.
+func (s RegistryViewSnapshot) MarshalJSON() ([]byte, error) {
 	// encoding/json replaces malformed bytes with U+FFFD. Reject them before
 	// hashing so different byte strings cannot acquire the same identity.
-	if !utf8.ValidString(snapshot.Owner) || !utf8.ValidString(snapshot.Reason) ||
-		!utf8.ValidString(snapshot.ManifestDigest) || !utf8.ValidString(snapshot.PolicyDigest) ||
-		!validViewStrings(snapshot.ToolNames) || !validViewStrings(snapshot.RequiredToolNames) {
-		return "", newRegistryViewSnapshotMismatchError("invalid UTF-8", "view")
+	if !utf8.ValidString(s.ID) || !utf8.ValidString(s.Owner) || !utf8.ValidString(s.Reason) ||
+		!utf8.ValidString(s.ManifestDigest) || !utf8.ValidString(s.PolicyDigest) ||
+		!validViewStrings(s.ToolNames) || !validViewStrings(s.RequiredToolNames) {
+		return nil, newRegistryViewSnapshotMismatchError("invalid UTF-8", "view")
 	}
+	type wire RegistryViewSnapshot
+	return json.Marshal(wire(s))
+}
+
+func registryViewSnapshotID(snapshot RegistryViewSnapshot) (string, error) {
 	snapshot.ID = ""
-	payload, err := json.Marshal(snapshot)
+	payload, err := snapshot.MarshalJSON()
 	if err != nil {
 		return "", err
 	}
@@ -373,7 +384,18 @@ func registryManifestDigest(reg *Registry) (string, error) {
 	return hex.EncodeToString(h.Sum(nil)), nil
 }
 
+// Only these fields are written without JSON escaping. Their separator
+// cannot also appear in a field value.
+func validDigestField(value string) bool {
+	return utf8.ValidString(value) && !strings.ContainsRune(value, 0)
+}
+
 func writeManifestDigest(h hash.Hash, manifest ToolManifest) error {
+	for _, value := range []string{manifest.Name, manifest.Description, manifest.Version, string(manifest.CompletionPolicy), string(manifest.Requirements.MemoryAccess)} {
+		if !validDigestField(value) {
+			return NewValidationError("manifest digest fields must be UTF-8 without NUL")
+		}
+	}
 	_, _ = fmt.Fprintf(h, "%d\x00", manifest.StreamMaxBytes)
 	if err := writeDigestJSON(h, manifest.StreamSemantics); err != nil {
 		return err
@@ -404,10 +426,58 @@ func writeManifestDigest(h hash.Hash, manifest ToolManifest) error {
 	return writeDigestJSON(h, manifest.Requirements.Permissions)
 }
 
+// Check the JSON-shaped source, including typed string aliases, map keys
+// and lists. Marshaling can already have replaced invalid bytes by U+FFFD.
+func validManifestText(v reflect.Value, depth int) bool {
+	const maxDepth = 10000 // encoding/json nesting limit
+	if depth > maxDepth {
+		return false
+	}
+	switch v.Kind() {
+	case reflect.String:
+		return utf8.ValidString(v.String())
+	case reflect.Interface, reflect.Pointer:
+		return v.IsNil() || validManifestText(v.Elem(), depth+1)
+	case reflect.Map:
+		it := v.MapRange()
+		for it.Next() {
+			if !validManifestText(it.Key(), depth+1) || !validManifestText(it.Value(), depth+1) {
+				return false
+			}
+		}
+	case reflect.Slice, reflect.Array:
+		for i := range v.Len() {
+			if !validManifestText(v.Index(i), depth+1) {
+				return false
+			}
+		}
+	case reflect.Struct:
+		return validManifestFields(v, depth)
+	case reflect.Invalid, reflect.Bool, reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64,
+		reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64, reflect.Uintptr,
+		reflect.Float32, reflect.Float64, reflect.Complex64, reflect.Complex128, reflect.Chan, reflect.Func, reflect.UnsafePointer:
+		return true
+	}
+	return true
+}
+
+func validManifestFields(v reflect.Value, depth int) bool {
+	for i := range v.NumField() {
+		f := v.Type().Field(i)
+		if f.IsExported() && f.Tag.Get("json") != "-" && !validManifestText(v.Field(i), depth+1) {
+			return false
+		}
+	}
+	return true
+}
+
 func writeDigestJSON(h hash.Hash, v any) error {
 	payload, err := json.Marshal(v)
 	if err != nil {
 		return err
+	}
+	if !validBindingUnicode(payload) || !validManifestText(reflect.ValueOf(v), 0) {
+		return NewValidationError("manifest digest needs lossless Unicode JSON")
 	}
 	_, _ = h.Write(payload)
 	_, _ = h.Write([]byte{0})
