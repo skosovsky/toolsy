@@ -1,6 +1,7 @@
 package toolsy
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -184,6 +185,16 @@ func executionErrorFromChunk(c Chunk) *ToolError {
 		c = normalizeErrorChunk(c)
 	}
 	if c.MimeType == MimeTypeToolErrorJSON {
+		// Keep local policy provenance across formatter, session and stream
+		// boundaries only when it describes this exact wire result.
+		if e := c.Envelope; e != nil && e.Kind == ToolEnvelopeKindError &&
+			e.MimeType == c.MimeType && bytes.Equal(e.Raw, c.Data) && e.Error != nil &&
+			accessDenial(e.Error) != nil {
+			raw, err := marshalToolErrorWire(e.Error, errorChunkLLMMessage(e.Error, e.Error))
+			if err == nil && bytes.Equal(raw, c.Data) {
+				return cloneToolError(e.Error)
+			}
+		}
 		te, err := unmarshalToolErrorWire(c.Data)
 		if err != nil {
 			return NewInternalError(fmt.Errorf("toolsy: corrupt tool error envelope: %w", err))

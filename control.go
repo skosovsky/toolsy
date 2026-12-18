@@ -81,7 +81,8 @@ func ControlErrorFromSignal(sig ControlSignal) error {
 }
 
 // IsControlError reports whether err is a control-plane signal error.
-// Diagnostic control causes inside known contract/outcome failures are not signals.
+// Access denials and known contract/outcome failures may wrap a diagnostic
+// sentinel. Check IsControlError before extracting a pending approval or event.
 func IsControlError(err error) bool {
 	if accessDenial(err) != nil || requiresOutcomeReconciliation(err) {
 		return false

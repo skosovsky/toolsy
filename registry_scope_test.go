@@ -986,3 +986,91 @@ func checkDecisionDiagnostic(t *testing.T, code ErrorCode, cause error) {
 		require.Zero(t, effects.Load())
 	}
 }
+
+func TestFormattedDenialKeepsLocalDecision(t *testing.T) {
+	for _, code := range []ErrorCode{CodeTimeout, CodeInternal, CodeValidationFailed, "REVOKED"} {
+		t.Run(string(code), func(t *testing.T) {
+			// Arrange.
+			base, effects := payRegistry(t)
+			var session *Session
+			parent, err := NewTool(
+				"parent",
+				"parent",
+				func(ctx context.Context, _ *RunEnv, _ struct{}) (string, error) {
+					return "", session.Execute(ctx, payRequest("pay"), func(Chunk) error { return nil })
+				},
+			)
+			require.NoError(t, err)
+			outer, err := NewStreamTool(
+				"outer",
+				"outer",
+				func(ctx context.Context, _ *RunEnv, _ struct{}, yield func(Chunk) error) error {
+					call := payRequest("parent")
+					call.ToolName = "parent"
+					return session.Execute(ctx, call, yield)
+				},
+				WithTerminalStream(1024),
+				WithOutputSchema(map[string]any{"type": "string"}),
+			)
+			require.NoError(t, err)
+			reg := mustBuildRegistry(t, []Tool{base.GetAllTools()[0], WithErrorFormatter()(parent), outer})
+			policy := PolicyFunc(func(_ context.Context, r PolicyRequest) Decision {
+				if r.Manifest.Name != "pay" {
+					return AllowDecision()
+				}
+				d := DenyDecision("revoked")
+				d.Code, d.Err = code, ErrPause
+				return d
+			})
+			view, err := reg.View(RegistryViewSpec{ToolNames: reg.ToolNames(), Policy: policy, PolicyID: "gate"})
+			require.NoError(t, err)
+			session, err = view.NewSession()
+			require.NoError(t, err)
+			call := payRequest("parent")
+			call.ToolName = "parent"
+			stream := payRequest("outer")
+			stream.ToolName = "outer"
+
+			// Act.
+			o, runErr := session.RunCall(t.Context(), call)
+			var chunks []Chunk
+			batchErr := view.ExecuteBatchStream(
+				t.Context(),
+				[]ToolCall{stream},
+				func(c Chunk) error { chunks = append(chunks, c); return nil },
+			)
+			var iterErrors []error
+			for _, iterErr := range view.ExecuteIter(t.Context(), stream) {
+				iterErrors = append(iterErrors, iterErr)
+			}
+
+			// Assert.
+			if runErr == nil {
+				runErr = o.ExecutionError
+			}
+			require.ErrorIs(t, runErr, ErrPause)
+			require.False(t, IsControlError(runErr))
+			require.Contains(t, ErrorChunkSummaryText(Chunk{}, runErr), "Access denied")
+			require.NoError(t, batchErr)
+			require.Len(t, chunks, 1)
+			require.Equal(t, code, executionErrorFromChunk(chunks[0]).Code)
+			require.Contains(t, ErrorChunkSummaryText(chunks[0], nil), "Access denied")
+			require.Len(t, iterErrors, 1)
+			require.ErrorIs(t, iterErrors[0], ErrPause)
+			require.Zero(t, effects.Load())
+		})
+	}
+}
+
+func TestDenialEnvelopeCannotOverrideWire(t *testing.T) {
+	// Arrange.
+	d := DenyDecision("revoked")
+	d.Err = ErrPause
+	c := NewErrorChunkFromErr(decisionError(d))
+	c.Envelope.Error.Code = CodeTimeout
+	// Act.
+	got := executionErrorFromChunk(c)
+	// Assert.
+	require.Equal(t, CodePolicyDenied, got.Code)
+	require.NotErrorIs(t, got, ErrPause)
+}

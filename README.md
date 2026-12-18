@@ -500,7 +500,7 @@ Tools emit control signals via `toolsy.YieldControl`:
 return toolsy.YieldControl(yield, &toolsy.PauseSignal{Reason: payloadJSON})
 ```
 
-Orchestrators should treat `ErrPause`, `ErrYield`, `ErrHalt`, and `ErrHostEvent` as control-plane outcomes (`toolsy.IsControlError`), not tool failures.
+Check `toolsy.IsControlError(err)` before extracting approvals or routing events. Denials can wrap diagnostic control sentinels. Orchestrators should treat `ErrPause`, `ErrYield`, `ErrHalt`, and `ErrHostEvent` as control-plane outcomes (`toolsy.IsControlError`), not tool failures.
 These are host continuation requests; core does not cancel other calls or run a
 scheduler/UI action. See [exact control contract and bounds](docs/control-contract.md)
 and [host event example](examples/host_event/main.go). Set manifest policy as a host

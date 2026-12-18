@@ -41,7 +41,7 @@ func main() {
 			return dispatchHostEvent(event)
 		},
 	)
-	if !errors.Is(err, toolsy.ErrHostEvent) {
+	if !toolsy.IsControlError(err) || !errors.Is(err, toolsy.ErrHostEvent) {
 		log.Fatalf("control delivery: %v", err)
 	}
 	fmt.Println("host received event; scheduling remains host-owned")

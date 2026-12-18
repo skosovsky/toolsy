@@ -197,4 +197,6 @@ interaction. Check `IsControlError` before interpreting an approval signal
 with `errors.As`. For a nonretryable denial, the wire message and summary
 use the decision’s safe message or reason without suggesting a retry.
 Only put client-visible information in those fields. Keep diagnostics in
-`Decision.Err`.
+`Decision.Err`. A matching in-process error envelope retains that cause
+through `WithErrorFormatter`, `RunCall` and terminal streams. JSON alone
+carries the public decision fields without the Go cause.

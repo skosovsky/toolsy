@@ -16,7 +16,9 @@ and the error never authorizes argument repair, rollback or blind retry.
 | `HostEventSignal` / `ErrHostEvent` | Route Name plus optional JSON data | No built-in event semantics, UI action, executor, authorization or scheduler. |
 
 `IsControlError` recognizes wrapped control sentinels, except diagnostic causes
-inside known result/outcome reconciliation errors. Middleware preserves actual
+inside policy or capability denials and known result/outcome reconciliation
+errors. Check `IsControlError(err)` before using `errors.As` to extract a
+`PendingApprovalError` or `errors.Is` to route an event. Middleware preserves actual
 control errors. `EventControl` delivery alone cannot preempt a producer that
 ignores callback/control errors. Terminal-stream and cache/operation profiles
 retain their existing sticky-stop contracts; ordinary callbacks remain cooperative.

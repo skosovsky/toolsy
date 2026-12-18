@@ -9,7 +9,7 @@
 
 ## Control flow
 
-For action authorization, configure `OperationProfile` on the actual action executor and use its `PendingApprovalError` challenge. The host authenticates the approver, persists the bound `ApprovalGrant` in the same atomic operation store, and resumes the original logical operation through current policy. Never convert `request_human_review` action/reason or arbitrary human/model text directly into a grant. These conversation tools remain independent of the protected action contract; there is no fallback from a missing/expired grant to their payload.
+For action authorization, configure `OperationProfile` on the actual action executor and check `toolsy.IsControlError(err)` before extracting its `PendingApprovalError` challenge. The host authenticates the approver, persists the bound `ApprovalGrant` in the same atomic operation store, and resumes the original logical operation through current policy. Never convert `request_human_review` action/reason or arbitrary human/model text directly into a grant. These conversation tools remain independent of the protected action contract; there is no fallback from a missing/expired grant to their payload.
 
 - **Pause-first behaviour:** both tools emit `Chunk{Event: toolsy.EventControl, Control: *toolsy.PauseSignal}` with JSON payload in `PauseSignal.Reason`, then return `toolsy.ErrPause`.
 - Host decides whether to persist state, pause its continuation and resume later; core does not persist a workflow or cancel other calls.

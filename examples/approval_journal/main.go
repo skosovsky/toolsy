@@ -113,7 +113,7 @@ func run(ctx context.Context, cfg config, out io.Writer) error {
 	}
 	err = session.Execute(ctx, call, yield)
 	var pending *toolsy.PendingApprovalError
-	if !errors.As(err, &pending) {
+	if !toolsy.IsControlError(err) || !errors.As(err, &pending) {
 		return err
 	} // completed replays; unknown/conflict never gets a new grant.
 	if _, writeErr := fmt.Fprintf(out, "pending action=%s\n", pending.Challenge.DisplayJSON); writeErr != nil {

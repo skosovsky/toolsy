@@ -96,7 +96,8 @@ func run() error {
 	fmt.Println("host decision:", pending.Decision)
 	// This is a trusted local operator action, not remote authentication.
 	var challenge *toolsy.PendingApprovalError
-	if !errors.As(pending.Err, &challenge) {
+	if pending.Decision != recipe.Approval || !toolsy.IsControlError(pending.Err) ||
+		!errors.As(pending.Err, &challenge) {
 		return fmt.Errorf("expected approval: %w", pending.Err)
 	}
 	now := time.Now()
