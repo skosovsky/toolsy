@@ -35,7 +35,8 @@ Use `WithTracing` in the registry builder to emit one span per tool call.
 The default mapping includes `gen_ai.provider.name=unknown` for local execution, `gen_ai.tool.name`,
 `gen_ai.operation.name=execute_tool`, and `gen_ai.tool.call.id` when supplied.
 Content capture is **off by default**, including error/panic messages, exception
-attributes and status descriptions. Fixed statuses and exception types remain.
+attributes and status descriptions. Status descriptions are fixed. `exception.type` contains a bounded category
+(`error` or `panic`). Go type strings can contain caller-controlled tags.
 Tool names/call IDs are host-provided metadata; do not put secrets in them.
 
 ```go
@@ -66,7 +67,11 @@ status; control signals and stream aborts retain neutral status. Panic values ar
 re-thrown unchanged after the span ends. A panic does not finalize output/result;
 input and an opted-in exception message may already have been captured.
 
-Each captured field has a finite byte cap with valid UTF-8 preserved. Invalid
+Each captured field has a finite byte cap with valid UTF-8 preserved.
+The adapter normalizes each redacted fragment and caps the combined stream
+once. Later fragments cannot fill gaps after a partial rune or truncation.
+The adapter accepts damaged text in `toolsy.MimeTypeText` chunks and omits
+non-UTF-8 bytes in other chunk types by ignoring the entire affected chunk. Invalid
 byte sequences (including host redactor output) become U+FFFD before the cap is
 applied, so replacement bytes also count toward the budget. Values over
 that cap use `... [truncated]` within the cap; tiny caps may omit the marker.

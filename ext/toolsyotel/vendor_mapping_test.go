@@ -247,3 +247,61 @@ func checkSafeSplit(t *testing.T, marker string, vendor, capture bool) {
 		require.Equal(t, "界界", mapped.AsString())
 	}
 }
+
+func TestStreamPrefixAcrossMappings(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		limit int
+		parts []string
+		want  string
+	}{
+		{"invalid", 16, []string{"A\xffB"}, "A�B"},
+		{"tiny", 8, []string{"界界界", "xy"}, "界界"},
+		{"suffix", 17, []string{"界界界界界界", "xy"}, payloadTruncatedSuffix},
+		{"prefix", 17, []string{"ab", "界界界界界界"}, "ab" + payloadTruncatedSuffix},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			// Arrange.
+			tp, rec := newSpanRecorder()
+			t.Cleanup(func() { _ = tp.Shutdown(context.Background()) })
+			tool := &stubTool{
+				manifest: toolsy.ToolManifest{Name: "prefix"},
+				execute: func(_ context.Context, _ *toolsy.RunEnv, _ toolsy.ToolInput, yield func(toolsy.Chunk) error) error {
+					for _, part := range tc.parts {
+						if err := yield(toolsy.Chunk{Data: []byte(part), MimeType: toolsy.MimeTypeText}); err != nil {
+							return err
+						}
+					}
+					return nil
+				},
+			}
+			wrapped := WithTracing(
+				WithTracerProvider(tp),
+				WithContentCapture(true),
+				WithLangfuseCompatibility(true),
+				WithMaxPayloadSize(tc.limit),
+			)(
+				tool,
+			)
+			// Act.
+			err := wrapped.Execute(
+				t.Context(),
+				toolsy.NewRunEnv(nil),
+				toolsy.ToolInput{},
+				func(toolsy.Chunk) error { return nil },
+			)
+			// Assert.
+			require.NoError(t, err)
+			require.Len(t, rec.Ended(), 1)
+			span := rec.Ended()[0]
+			for _, key := range []string{"langfuse.observation.output", "toolsy.tool.output"} {
+				value, ok := attrValue(span, key)
+				require.True(t, ok)
+				require.Equal(t, tc.want, value.AsString())
+			}
+			result, ok := attrValue(span, "gen_ai.tool.call.result")
+			require.True(t, ok)
+			require.Equal(t, tc.want, displayValue(t, result))
+		})
+	}
+}

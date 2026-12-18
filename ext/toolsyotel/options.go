@@ -1,6 +1,11 @@
 package toolsyotel
 
-import "go.opentelemetry.io/otel/trace"
+import (
+	"fmt"
+	"strings"
+
+	"go.opentelemetry.io/otel/trace"
+)
 
 const defaultMaxPayloadSize = 4096
 
@@ -78,20 +83,35 @@ func WithContentRedactor(redactor ContentRedactor) Option {
 	return func(c *config) { c.redactor = redactor }
 }
 
-//nolint:nonamedreturns // Recovery must replace the return value if the host redactor panics.
-func (c config) captured(kind ContentKind, content string) (out string) {
+func (c config) captured(kind ContentKind, value any) string {
+	return truncatePayload(c.redacted(kind, value), c.effectiveMaxPayloadSize())
+}
+
+// Redact each delivered fragment before imposing one limit on the stream.
+//
+//nolint:nonamedreturns // Recover from both host redaction and diagnostic formatting panics.
+func (c config) redacted(kind ContentKind, value any) (out string) {
 	if !c.contentCapture {
 		return ""
 	}
 	defer func() {
 		if recover() != nil {
-			out = truncatePayload("[redaction failed]", c.effectiveMaxPayloadSize())
+			out = "[redaction failed]"
 		}
 	}()
+	var content string
+	switch v := value.(type) {
+	case string:
+		content = v
+	case error:
+		content = v.Error()
+	default:
+		content = fmt.Sprint(v)
+	}
 	if c.redactor != nil {
 		content = c.redactor(kind, content)
 	}
-	return truncatePayload(content, c.effectiveMaxPayloadSize())
+	return strings.ToValidUTF8(content, "�")
 }
 
 // WithLangfuseCompatibility adds explicit vendor observation attributes. Disabled

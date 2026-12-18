@@ -3,7 +3,6 @@ package toolsyotel
 import (
 	"context"
 	"errors"
-	"fmt"
 	"sync"
 
 	"go.opentelemetry.io/otel"
@@ -81,10 +80,7 @@ type softErrorState struct {
 	text string
 }
 
-func (s *softErrorState) recordFromChunk(c toolsy.Chunk, text string) {
-	if !c.IsError {
-		return
-	}
+func (s *softErrorState) record(text string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.flag = true
@@ -141,11 +137,16 @@ func (t *tracingTool) finalizeExecuteSpan(
 	soft *softErrorState,
 ) {
 	hasSoftError, softText := soft.snapshot()
-	t.setOutputAttributes(span, execErr, outAcc, hasSoftError)
-	t.applySpanStatusFromExec(span, execErr, hasSoftError, softText)
+	failureText := t.setOutputAttributes(span, execErr, outAcc, hasSoftError)
+	t.applySpanStatusFromExec(span, execErr, hasSoftError, softText, failureText)
 }
 
-func (t *tracingTool) applySpanStatusFromExec(span trace.Span, execErr error, hasSoftError bool, softText string) {
+func (t *tracingTool) applySpanStatusFromExec(
+	span trace.Span,
+	execErr error,
+	hasSoftError bool,
+	softText, failureText string,
+) {
 	switch {
 	case execErr == nil && hasSoftError:
 		span.SetAttributes(attribute.Bool("toolsy.tool.soft_error", true))
@@ -162,7 +163,7 @@ func (t *tracingTool) applySpanStatusFromExec(span trace.Span, execErr error, ha
 		span.SetAttributes(attribute.Bool("toolsy.tool.stream_aborted", true))
 		span.AddEvent("tool.stream_aborted")
 	default:
-		t.cfg.recordFailure(span, execErr, ContentError, "tool execution failed")
+		t.cfg.recordFailure(span, failureText, ContentError, "tool execution failed")
 	}
 }
 
@@ -186,12 +187,14 @@ func (t *tracingTool) wrapYield(
 		var text string
 		if t.cfg.contentCapture {
 			if c.IsError {
-				text = t.cfg.captured(ContentError, toolsy.ErrorChunkSummaryText(c, nil))
+				text = t.cfg.redacted(ContentError, toolsy.ErrorChunkSummaryText(c, nil))
 			} else {
-				text = t.cfg.captured(ContentOutput, chunkPayloadText(c))
+				text = t.cfg.redacted(ContentOutput, chunkPayloadText(c))
 			}
 		}
-		soft.recordFromChunk(c, text)
+		if c.IsError {
+			soft.record(truncatePayload(text, t.cfg.effectiveMaxPayloadSize()))
+		}
 		if outAcc != nil {
 			outAcc.append(text)
 		}
@@ -222,7 +225,7 @@ func (t *tracingTool) Execute(
 	var execErr error
 	defer func() {
 		if p := recover(); p != nil {
-			t.cfg.recordFailure(span, p, ContentPanic, "tool execution panicked")
+			t.cfg.recordFailure(span, t.cfg.captured(ContentPanic, p), ContentPanic, "tool execution panicked")
 			// End before rethrowing: the OTel SDK End implementation observes
 			// active panics and otherwise records their raw values automatically.
 			span.End()
@@ -241,14 +244,14 @@ func (t *tracingTool) setOutputAttributes(
 	execErr error,
 	outAcc *payloadAccumulator,
 	hasSoftError bool,
-) {
+) string {
 	if !t.cfg.contentCapture {
-		return
+		return ""
 	}
 	var output string
 	var attrs []attribute.KeyValue
 	if execErr != nil {
-		output = t.cfg.captured(ContentError, execErr.Error())
+		output = t.cfg.captured(ContentError, execErr)
 		attrs = append(attrs, attribute.String("toolsy.tool.error", output))
 	} else if outAcc != nil {
 		output = outAcc.String()
@@ -261,24 +264,19 @@ func (t *tracingTool) setOutputAttributes(
 		attrs = append(attrs, attribute.String("langfuse.observation.output", output))
 	}
 	span.SetAttributes(attrs...)
+	return output
 }
 
 var _ toolsy.Tool = (*tracingTool)(nil)
 
 // recordFailure deliberately avoids RecordError: it serializes arbitrary error
 // text into exception.message regardless of the capture policy.
-func (c config) recordFailure(span trace.Span, failure any, kind ContentKind, status string) {
+func (c config) recordFailure(span trace.Span, text string, kind ContentKind, status string) {
 	attrs := []attribute.KeyValue{
-		attribute.String("exception.type", truncatePayload(fmt.Sprintf("%T", failure), c.effectiveMaxPayloadSize())),
+		attribute.String("exception.type", truncatePayload(string(kind), c.effectiveMaxPayloadSize())),
 	}
 	if c.contentCapture {
-		var text string
-		if err, ok := failure.(error); ok {
-			text = err.Error()
-		} else {
-			text = fmt.Sprint(failure)
-		}
-		attrs = append(attrs, attribute.String("exception.message", c.captured(kind, text)))
+		attrs = append(attrs, attribute.String("exception.message", text))
 	}
 	span.AddEvent("exception", trace.WithAttributes(attrs...))
 	span.SetStatus(codes.Error, status)

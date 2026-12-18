@@ -100,7 +100,7 @@ func chunkPayloadText(c toolsy.Chunk) string {
 	if len(c.Data) == 0 {
 		return ""
 	}
-	if !utf8.Valid(c.Data) {
+	if c.MimeType != toolsy.MimeTypeText && !utf8.Valid(c.Data) {
 		return ""
 	}
 	return string(c.Data)

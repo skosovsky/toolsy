@@ -213,3 +213,58 @@ func TestControlAndAbortNeverPublishResult(t *testing.T) {
 		}
 	}
 }
+
+func TestExceptionTypeDoesNotExposeDynamicTags(t *testing.T) {
+	// Arrange. Even the type of a recovered value can contain caller input.
+	tp, rec := newSpanRecorder()
+	t.Cleanup(func() { _ = tp.Shutdown(context.Background()) })
+	value := &struct {
+		Value string `json:"AUDIT_MARKER"`
+	}{}
+	tool := &stubTool{
+		manifest: toolsy.ToolManifest{Name: "panic"},
+		execute:  func(context.Context, *toolsy.RunEnv, toolsy.ToolInput, func(toolsy.Chunk) error) error { panic(value) },
+	}
+	wrapped := WithTracing(WithTracerProvider(tp))(tool)
+	// Act.
+	require.PanicsWithValue(t, value, func() {
+		_ = wrapped.Execute(
+			t.Context(),
+			toolsy.NewRunEnv(nil),
+			toolsy.ToolInput{},
+			func(toolsy.Chunk) error { return nil },
+		)
+	})
+	// Assert.
+	require.Len(t, rec.Ended(), 1)
+	require.NotContains(t, spanContent(rec.Ended()[0]), "AUDIT_MARKER")
+}
+
+type brokenDiagnosticError struct{}
+
+func (*brokenDiagnosticError) Error() string { panic("AUDIT_MARKER") }
+
+func TestCapturePreservesBrokenDiagnostic(t *testing.T) {
+	// Arrange.
+	tp, rec := newSpanRecorder()
+	t.Cleanup(func() { _ = tp.Shutdown(context.Background()) })
+	failure := &brokenDiagnosticError{}
+	tool := &stubTool{
+		manifest: toolsy.ToolManifest{Name: "error"},
+		execute: func(context.Context, *toolsy.RunEnv, toolsy.ToolInput, func(toolsy.Chunk) error) error {
+			return failure
+		},
+	}
+	wrapped := WithTracing(WithTracerProvider(tp), WithContentCapture(true))(tool)
+	// Act.
+	err := wrapped.Execute(
+		t.Context(),
+		toolsy.NewRunEnv(nil),
+		toolsy.ToolInput{},
+		func(toolsy.Chunk) error { return nil },
+	)
+	// Assert.
+	require.Same(t, failure, err)
+	require.Len(t, rec.Ended(), 1)
+	require.NotContains(t, spanContent(rec.Ended()[0]), "AUDIT_MARKER")
+}
