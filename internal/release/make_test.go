@@ -84,6 +84,7 @@ test) case " $* " in
 *' -list='*) printf 'FuzzOne\nFuzzТекст\nok example.invalid/fuzz\n' ;;
 *) printf '%s\n' "$*" >> "$CALLS"
    case "$*" in *FuzzOne*) name=FuzzOne;; *) name=FuzzТекст;; esac
+   printf '{"Action":"run","Package":"example.invalid/fuzz","Test":"%s"}\n' "$name"
    printf '{"Action":"pass","Package":"example.invalid/fuzz","Test":"%s"}\n' "$name" ;;
 esac ;;
 esac
