@@ -767,3 +767,44 @@ func TestPrototypeBindingUsesHostSchemaVersion(t *testing.T) {
 	require.Error(t, err)
 	require.Nil(t, restored)
 }
+
+type renamedViewTool struct {
+	Tool
+
+	name string
+}
+
+func (tool *renamedViewTool) Manifest() ToolManifest {
+	m := tool.Tool.Manifest()
+	m.Name = tool.name
+	return m
+}
+
+func TestViewRejectsSwappedToolNames(t *testing.T) {
+	// Arrange.
+	base, _ := payRegistry(t)
+	pay := &renamedViewTool{Tool: base.GetAllTools()[0], name: "pay"}
+	read := &renamedViewTool{Tool: base.GetAllTools()[0], name: "read"}
+	reg := mustBuildRegistry(t, []Tool{pay, read})
+	view, err := reg.View(RegistryViewSpec{ToolNames: reg.ToolNames()})
+	require.NoError(t, err)
+	session, err := view.NewSession()
+	require.NoError(t, err)
+	saved, err := session.ExportCheckpoint()
+	require.NoError(t, err)
+	codecs := NewStateCodecRegistry()
+	// Act.
+	pay.name, read.name = read.name, pay.name
+	_, catalogErr := view.ManifestSet()
+	_, constructionErr := view.NewSession(WithStateCodecRegistry(codecs))
+	_, restoreErr := reg.RestoreView(view.Snapshot(), nil)
+	_, resumeErr := view.NewSessionFromCheckpoint(saved)
+	rebindErr := view.RebindSession(session)
+	// Assert.
+	require.Error(t, catalogErr)
+	require.Error(t, constructionErr)
+	require.Error(t, restoreErr)
+	require.Error(t, resumeErr)
+	require.Error(t, rebindErr)
+	require.NoError(t, RegisterJSONCodec[string](codecs, "late"))
+}

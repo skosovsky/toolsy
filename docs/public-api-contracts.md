@@ -164,9 +164,9 @@ property names and descriptions before the schema library marshals them.
 Toolsy checks its additional description and enum tags before compilation.
 Malformed Unicode fails construction, including in nested generated schemas.
 
-Keep custom tool manifests stable after registration. Session creation checks
-the current registered names and manifest digest against the view before
-freezing codecs. Rebuild the registry and view for a changed contract.
+Keep custom tool manifests stable after registration. Catalog construction checks each manifest name against its registration key,
+including when two tools swap names. Session creation checks the resulting
+digest against the view before freezing codecs. Rebuild the registry and view for a changed contract.
 The session does not monitor later mutations of host-owned tools.
 
 StateSchemaDigest compares registered slot identities. With

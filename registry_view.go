@@ -372,12 +372,8 @@ func registryManifestDigest(reg *Registry) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	names := manifestSet.Names()
-	if !slices.Equal(names, reg.ToolNames()) {
-		return "", newRegistryViewSnapshotMismatchError("registered names changed", "tool_names")
-	}
 	h := sha256.New()
-	for _, name := range names {
+	for _, name := range manifestSet.Names() {
 		manifest, ok := manifestSet.Manifest(name)
 		if !ok {
 			continue

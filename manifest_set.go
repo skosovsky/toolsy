@@ -15,7 +15,7 @@ type ManifestSet struct {
 func NewManifestSet(tools ...Tool) (ManifestSet, error) {
 	ms := ManifestSet{byName: make(map[string]ToolManifest, len(tools))}
 	for _, tool := range tools {
-		if err := addToolToManifestSet(&ms, tool); err != nil {
+		if err := addToolToManifestSet(&ms, tool, ""); err != nil {
 			return ManifestSet{}, err
 		}
 	}
@@ -43,19 +43,24 @@ func manifestSetFromToolMap(tools map[string]Tool) (ManifestSet, error) {
 		return ManifestSet{}, nil
 	}
 	ms := ManifestSet{byName: make(map[string]ToolManifest, len(tools))}
-	for _, tool := range tools {
-		if err := addToolToManifestSet(&ms, tool); err != nil {
+	for name, tool := range tools {
+		if err := addToolToManifestSet(&ms, tool, name); err != nil {
 			return ManifestSet{}, err
 		}
 	}
 	return ms, nil
 }
 
-func addToolToManifestSet(ms *ManifestSet, tool Tool) error {
+func addToolToManifestSet(ms *ManifestSet, tool Tool, registeredName string) error {
 	if tool == nil {
 		return errors.New("toolsy: nil tool in manifest set")
 	}
 	m := cloneToolManifest(tool.Manifest())
+	// Compare the same read that is published. Two tools can swap names
+	// without changing the set of names or the digest of sorted manifests.
+	if registeredName != "" && m.Name != registeredName {
+		return newRegistryViewSnapshotMismatchError("registered name changed", "tool_names")
+	}
 	if m.Name == "" {
 		return errors.New("toolsy: tool manifest name is required")
 	}
