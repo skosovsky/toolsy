@@ -110,16 +110,23 @@ same view and registry policies. A batch can return nil while delivering
 one `IsError` chunk per forbidden call. A consumer abort cancels siblings.
 The root and its views share shutdown and background work tracking.
 Use sequential `Session.Execute` calls for run policy and attempt accounting.
+A `RunPolicy` rejection consumes no attempt. A registry or view denial
+counts toward the limit because session admission has already succeeded.
 An empty `AllowedTools` adds no filter. `CatalogRequiredTools` checks presence
 at construction. Neither field revokes the capabilities of a view.
 
 A real view carries a content-derived ID and a sorted list of visible names.
 An empty selection serializes as `"tool_names":[]`, including both copies
-in a checkpoint. A root binding has a zero view with no ID. Missing or null
-lists in an identified view, a changed ID, conflicting bindings or changes
-in manifests, policy identity or state schema prevent restoration. Keep old
-null lists out of runtime restore. Use an offline migration during a write
-pause. A digest identifies content, it does not authenticate stored data.
+in a checkpoint. A root binding has a zero view with no ID. An identified view requires
+an array for `tool_names`. During an offline write pause, migrate legacy
+`tool_names:null` for verified empty views and their binding copies. Keep
+the root's zero view unchanged. Preserve `required_tool_names:null` when
+there are no required names. Changing that field to `[]` changes the ID.
+A changed ID, conflicting bindings or a different manifest digest prevent
+restoration. `RestoreView` checks the view policy ID against its digest and
+uses the current root. A session checkpoint additionally checks the root
+policy digest and registered state schema digest. A digest identifies
+content and does not authenticate stored data.
 Read permissions and limits from a trusted current source before dispatch.
 
 View snapshots, checkpoints, their stored bindings and session snapshot

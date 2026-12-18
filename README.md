@@ -545,7 +545,9 @@ use `Registry.View` for static visibility and capability policy.
 `WithMaxCalls(n)` limits outer `Execute`/`RunCall` admissions, with zero unlimited
 and negatives rejected by construction. `Track().CallAttempts()` counts attempts
 that pass session selection, including budget rejection, environment/argument
-errors, cancellation and replay. Policy rejection and nil registry consume nothing.
+errors, cancellation and replay. A nil registry or a rejection by
+`RunPolicy` consumes no attempt. Registry and view capability or policy
+checks run after admission, so their refusals consume an attempt.
 Internal retries count once; nested Session calls count separately. This is a
 session call limit; the host owns agent iterations and durable budgets. See
 [task41 migration](docs/migration-task41.md) for the API and wire-code break.
