@@ -209,15 +209,19 @@ func newSessionBinding(reg *Registry, opts sessionOptions) (SessionBinding, erro
 	if err != nil {
 		return SessionBinding{}, err
 	}
-	names := reg.ToolNames()
-	slices.Sort(names)
-	return SessionBinding{
+	binding := SessionBinding{
 		View:              cloneRegistryViewSnapshot(reg.opts.view),
-		ToolNames:         names,
+		ToolNames:         reg.ToolNames(),
 		ManifestDigest:    digest,
 		PolicyDigest:      reg.opts.policyDigest,
 		StateSchemaDigest: stateSchemaDigest(opts.codecRegistry),
-	}, nil
+	}
+	// Host tools can supply their own Manifest. A changed manifest makes
+	// the original view stale even when its selected names have not changed.
+	if err := binding.validateView(); err != nil {
+		return SessionBinding{}, err
+	}
+	return binding, nil
 }
 
 func (b SessionBinding) validateView() error {

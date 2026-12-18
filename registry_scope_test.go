@@ -706,3 +706,64 @@ func TestGeneratedSchemaIdentity(t *testing.T) {
 	// Assert.
 	require.Error(t, err)
 }
+
+type versionedViewTool struct {
+	Tool
+
+	version string
+}
+
+func (v *versionedViewTool) Manifest() ToolManifest {
+	manifest := v.Tool.Manifest()
+	manifest.Version = v.version
+	return manifest
+}
+
+func TestViewDriftPreventsSessionPublication(t *testing.T) {
+	// Arrange.
+	base, _ := payRegistry(t)
+	tool := &versionedViewTool{Tool: base.GetAllTools()[0], version: "1"}
+	reg := mustBuildRegistry(t, []Tool{tool})
+	spec := RegistryViewSpec{ToolNames: reg.ToolNames()}
+	view, err := reg.View(spec)
+	require.NoError(t, err)
+	original, err := view.NewSession()
+	require.NoError(t, err)
+	cp, err := original.ExportCheckpoint()
+	require.NoError(t, err)
+	codecs := NewStateCodecRegistry()
+	// Act.
+	tool.version = "2"
+	stale, err := view.NewSession(WithStateCodecRegistry(codecs))
+	// Assert.
+	require.Error(t, err)
+	require.Nil(t, stale)
+	require.NoError(t, RegisterJSONCodec[string](codecs, "late"))
+	require.Error(t, view.RebindSession(original))
+	_, err = view.NewSessionFromCheckpoint(cp)
+	require.Error(t, err)
+	current, err := reg.View(spec)
+	require.NoError(t, err)
+	require.NotEqual(t, view.Snapshot().ID, current.Snapshot().ID)
+	_, err = current.NewSession()
+	require.NoError(t, err)
+}
+
+func TestPrototypeBindingUsesHostSchemaVersion(t *testing.T) {
+	// Arrange.
+	reg, _ := payRegistry(t)
+	view, err := reg.View(RegistryViewSpec{})
+	require.NoError(t, err)
+	old, current := NewStateCodecRegistry(), NewStateCodecRegistry()
+	require.NoError(t, old.RegisterFromPrototype("id", "", WithStateSlotSchemaID("payment")))
+	require.NoError(t, current.RegisterFromPrototype("id", "", WithStateSlotSchemaID("recipient")))
+	session, err := view.NewSession(WithStateCodecRegistry(old))
+	require.NoError(t, err)
+	saved, err := session.ExportCheckpoint()
+	require.NoError(t, err)
+	// Act.
+	restored, err := view.NewSessionFromCheckpoint(saved, WithStateCodecRegistry(current))
+	// Assert.
+	require.Error(t, err)
+	require.Nil(t, restored)
+}

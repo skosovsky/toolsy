@@ -163,3 +163,15 @@ Typed input and result generation checks registered types and formats,
 property names and descriptions before the schema library marshals them.
 Toolsy checks its additional description and enum tags before compilation.
 Malformed Unicode fails construction, including in nested generated schemas.
+
+Keep custom tool manifests stable after registration. Session creation checks
+the current registered names and manifest digest against the view before
+freezing codecs. Rebuild the registry and view for a changed contract.
+The session does not monitor later mutations of host-owned tools.
+
+StateSchemaDigest compares registered slot identities. With
+`RegisterFromPrototype`, a package and type name alone cannot distinguish
+local types with the same name, or a layout change under an existing name.
+Supply `WithStateSlotSchemaID` for persisted slots and change it on every
+incompatible change to the encoding or meaning of a value. Test the old
+checkpoint against the new schema before reopening writers.
