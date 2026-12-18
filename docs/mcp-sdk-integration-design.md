@@ -1,7 +1,13 @@
 # Official MCP SDK integration: contract and coverage
 
+The [imported result contract](#imported-result-contract) applies to the
+SDK pinned in [mcp/go.mod](../mcp/go.mod). The original migration matrix
+and upstream gaps below record the historical v1.8.0 evaluation.
+
+## Original migration baseline
+
 Baseline HEAD: `4f7eae6cc2393da259cf30a5535bef12c93d6e2c`; the initial tree was clean.
-Candidate uses official published SDK v1.8.0, origin
+The original candidate used official published SDK v1.8.0, origin
 `3f3b699b2b67e1ed033a63d6651671dab53c2d32`, sum
 `h1:KIvahhYqwtbeniWVPs3TcXEA7b8jEtwfBpOTAI+Urx4=`. No SDK fork/replace,
 custom MCP codec, peer, wire DTO or transport remains. Root dependencies are unchanged.
@@ -52,7 +58,7 @@ Default projection is one terminal model-audience result; host controls independ
 stream aggregation and approval/pause mapping. Unsupported known combinations fail
 registration. Collection is bounded; post-effect delivery failure never resends.
 
-## Capability coverage matrix
+## Capability coverage matrix (historical v1.8.0)
 
 Statuses: preserved by adapter/core; delegated to SDK/host; intentionally changed
 under the accepted dependency contract. Each row records baseline → current owner
@@ -82,7 +88,7 @@ or characterization; no live external/provider interoperability is claimed.
 | M19 | exact version/no fallback → SDK negotiation/capabilities | TestNegotiationFallsBack; capability gating uses negotiated capabilities | intentionally changed |
 | M20 | new server export → raw SDK Server + scoped core view/session | TestSDKExportScopedPolicyAndProjection, TestSDKExportCrossScopeDiscoveryAndDirectCall, TestSDKExportApprovalBindingReplayAndRevoke, TestSDKUnsupportedExportModesRejectedBeforeEffects, TestSDKExportOutcomeProjectionAndPostEffectFailure | implemented independently |
 
-## Minimal upstream gaps
+## Minimal upstream gaps (historical v1.8.0)
 
 G01/G02: numeric tokens across ID/result/schema/meta paths. StructuredContent fix
 [#1239](https://github.com/modelcontextprotocol/go-sdk/pull/1239) merged after v1.8.0;
@@ -129,6 +135,12 @@ The user expanded the goal to PKG-01–PKG-08. [Auth composition contract](mcp-s
 
 ## Imported result contract
 
+For SDK v1.8.1-0.20261113120057-0fa5e8407aa3 the structured-content
+observations in historical M05 have changed. At default settings the SDK
+preserves large structured numbers and explicit nulls. Numeric metadata
+can still lose precision. See the independent HTTP fixtures in
+[mcp/testdata/sdkcheck](../mcp/testdata/sdkcheck).
+
 The adapter checks the negotiated SDK protocol before projecting tools/call
 and resources/read. Only the top-level SDK result selects the outcome.
 Fields named resultType, status or taskId inside business data are ordinary data.
@@ -164,3 +176,10 @@ CodeHeaderMismatch is stopped before it can retry the call. The host gets
 the original protocol error and owns explicit rediscovery and reconciliation.
 Direct host SDK requests outside an import attempt are unaffected. Start a
 new result-cache partition at upgrade to exclude pre-validation entries.
+
+For an empty inputRequests map without state, explicitly use WithRound
+with an empty Round when the host decides to retry. The adapter supplies
+a non-nil empty response map to the SDK even after copying. The SDK omits
+empty answers on the wire but bypasses both reads and writes of its URI
+cache. Host execution profiles must also exclude continuations from ordinary
+result caching. No existing grant or operation outcome is overridden.

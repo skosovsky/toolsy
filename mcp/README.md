@@ -252,3 +252,10 @@ CodeHeaderMismatch is stopped before it can retry the call. The host gets
 the original protocol error and owns explicit rediscovery and reconciliation.
 Direct host SDK requests outside an import attempt are unaffected. Start a
 new result-cache partition at upgrade to exclude pre-validation entries.
+
+For an empty inputRequests map without state, explicitly use WithRound
+with an empty Round when the host decides to retry. The adapter supplies
+a non-nil empty response map to the SDK even after copying. The SDK omits
+empty answers on the wire but bypasses both reads and writes of its URI
+cache. Host execution profiles must also exclude continuations from ordinary
+result caching. No existing grant or operation outcome is overridden.

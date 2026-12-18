@@ -81,6 +81,11 @@ func cloneRound(round Round) (Round, error) {
 	if !bytes.Equal(original, copied) {
 		return Round{}, &BridgeError{Kind: "round representation unsupported by SDK ownership", Cause: ErrUnsupported}
 	}
+	// The SDK uses a non-nil map to bypass URI caching for a retry with
+	// no request state. Both omitted and empty answers serialize identically.
+	if owned.InputResponses == nil && (round.InputResponses != nil || round.RequestState == "") {
+		owned.InputResponses = make(sdk.InputResponseMap)
+	}
 	return owned, nil
 }
 
@@ -361,8 +366,8 @@ func (i *Importer) child(ctx context.Context) (context.Context, context.CancelFu
 	return child, func() { stop(); cancel(context.Canceled) }
 }
 
-// cloneSDK copies SDK-visible data only. v1.8.0 already loses exact numbers and
-// null/presence before this boundary; copying cannot repair that loss.
+// cloneSDK copies SDK-visible data only. It cannot repair prior loss, e.g.
+// rounding of numeric metadata by the SDK.
 // https://github.com/modelcontextprotocol/go-sdk/issues/1236
 // https://github.com/modelcontextprotocol/go-sdk/issues/1310
 func cloneSDK[T any](value T) (T, error) {
@@ -375,8 +380,9 @@ func cloneSDK[T any](value T) (T, error) {
 }
 
 // ResourceTool preserves the resource-as-tool capability without another client.
-// Prompts, templates, subscriptions and manual resource/prompt MRTR use host SDK
-// session APIs directly; their wire lifecycle is entirely SDK-owned.
+// For NeedsInputError, authorize the next resource read and execute this tool
+// with WithRound. Even an empty Round bypasses the SDK resource cache.
+// Prompts, templates and subscriptions use the host SDK session directly.
 //
 //nolint:gocognit // Resource capability, owned continuation and prepared execution form one constructor.
 func (i *Importer) ResourceTool() (toolsy.Tool, error) {

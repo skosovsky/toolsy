@@ -558,3 +558,45 @@ func TestAuditHeaderMismatch(t *testing.T) {
 	require.Equal(t, before, peer.lists.Load())
 	require.Empty(t, chunks)
 }
+
+func TestAuditEmptyRoundResourceTTL(t *testing.T) {
+	for _, order := range []string{"before", "after"} {
+		for _, empty := range []sdk.InputResponseMap{nil, {}} {
+			t.Run(fmt.Sprintf("%s/nil=%t", order, empty == nil), func(t *testing.T) {
+				// Arrange: ordinary reads and explicit load-shedding retries share the URI.
+				pending := `{"resultType":"input_required","inputRequests":{}}`
+				cached := `{"resultType":"complete","ttlMs":60000,"contents":[{"uri":"resource://report","text":"cached"}]}`
+				importer, peer := auditPeer(t, false, resultRevision, pending, cached, resourceComplete)
+				tool, err := importer.ResourceTool()
+				require.NoError(t, err)
+				reg, err := toolsy.NewRegistry(tool)
+				require.NoError(t, err)
+				call := toolsy.ToolCall{
+					ToolName: tool.Manifest().Name,
+					Input:    toolsy.ToolInput{ArgsJSON: []byte(resourceArgs)},
+				}
+				var results []string
+				yield := func(c toolsy.Chunk) error {
+					results = append(results, c.TypedResult.(*sdk.ReadResourceResult).Contents[0].Text)
+					return nil
+				}
+				require.ErrorAs(t, reg.Execute(t.Context(), call, yield), new(*NeedsInputError))
+				require.EqualValues(t, 1, peer.calls.Load())
+				ctx, err := WithRound(t.Context(), Round{InputResponses: empty})
+				require.NoError(t, err)
+				first, second := ctx, t.Context()
+				if order == "before" {
+					first, second = second, first
+				}
+
+				// Act.
+				require.NoError(t, reg.Execute(first, call, yield))
+				require.NoError(t, reg.Execute(second, call, yield))
+
+				// Assert: neither the ordinary read nor the round can supply the other.
+				require.EqualValues(t, 3, peer.calls.Load())
+				require.Equal(t, []string{"cached", "ok"}, results)
+			})
+		}
+	}
+}
