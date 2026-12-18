@@ -13,7 +13,7 @@ Images must already exist; image acquisition and image trust belong to the host.
 per 100ms), 64 PIDs, 32 MiB `/tmp`, 32 MiB shared memory, 64 MiB input bytes (including filenames), at most 256 input files, and
 8 MiB output bytes **per stream**. `WithPolicy` overrides positive bounds;
 unrestricted zero bounds are rejected. At each run the daemon must report
-Linux, seccomp, memory, swap, CPU-period/quota and PID enforcement support or the run refuses.
+Linux, exactly one built-in seccomp profile (`name=seccomp,profile=builtin`), memory, swap, CPU-period/quota and PID enforcement support or the run refuses.
 
 | Capability | Enforced mechanism |
 | --- | --- |
@@ -68,9 +68,11 @@ Replace docker/docker v28.5.2 with github.com/moby/moby/client v0.6.4 and
 github.com/moby/moby/api v1.57.1. The default constructor reads DOCKER_HOST
 and negotiates the API automatically. Use a local Unix socket. Rebuild custom
 clients with the options and result types in [Client](docker.go). ContainerWait
-must send one terminal status or error even on cancellation. The adapter drains
-a pending wait within the kill budget. A missing acknowledgement or failed kill
-is observable through CleanupError even when forced removal succeeds.
+must send one terminal status or error even on cancellation. Closing one channel does not indicate whether the
+other delivered a message. The adapter drains a pending wait concurrently
+with kill within its independent budget. A missing wait acknowledgement,
+failed log close or failed kill is observable through CleanupError even
+when forced removal succeeds. Close must return promptly.
 
 WithClient accepts the exported focused Client interface. It contains only daemon
 capability discovery and owned container lifecycle/log methods; the Moby SDK client
@@ -106,8 +108,9 @@ run used Docker Desktop Engine 29.9.2. Only fixed test workloads were executed.
 | Lost removal confirmation after truncated frame | Both errors visible | Both errors visible |
 | Remaining test containers and workspace directories | 0 / 0 | 0 / 0 |
 
-The adapter uses only the split Moby modules. An additional regression test
-checks the kill error previously discarded by the adapter. go-connections
+The adapter uses only the split Moby modules. Additional regression tests
+cover errors on kill and log close, missing terminal messages, closed channels,
+slow kill during an unbuffered send and refusal of an unconfined profile. go-connections
 v0.8.2 and go-winio v0.6.4 are selected. The latter was cross-built for Windows.
 The same suite passed with gRPC v1.86.0 and typeurl/v2 v2.3.0 selected in a
 separate module file. Neither package is built by this adapter. After tidy,

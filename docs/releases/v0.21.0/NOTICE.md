@@ -136,7 +136,9 @@ func executeAllowed(ctx context.Context, reg *toolsy.Registry, allowed []string,
 Пересоберите реализации [Client](../../../adapters/sandbox/docker/docker.go)
 с новыми типами параметров и результатов. ContainerWait должен доставить один
 статус или ошибку даже при отмене. Проверяйте CleanupError также после ошибки
-остановки. Нужен локальный Unix-сокет. Заранее загрузите [образы по digest](../../../.github/workflows/ci.yml).
+остановки, закрытия логов или потери подтверждения ContainerWait. Нужен
+локальный Unix-сокет. Docker должен сообщать встроенный профиль seccomp.
+При отключённом, пользовательском или неоднозначном профиле запуск отклоняется. Заранее загрузите [образы по digest](../../../.github/workflows/ci.yml).
 По умолчанию используются Bash 5.3.20, Node 26.15.1 Alpine и Python 3.15.3 Alpine.
 
 Для Starlark a2370b75088e заново измерьте MaxExecutionSteps. На [примере с файлом

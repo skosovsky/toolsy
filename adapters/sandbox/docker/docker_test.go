@@ -512,7 +512,8 @@ func TestCollectContainerLogs_ExceedsLimit(t *testing.T) {
 	policy.OutputBytes = 1024
 	large := strings.Repeat("x", policy.OutputBytes+1)
 	s := &Sandbox{client: &mockClient{logs: muxLogs(large, "")}, policy: policy}
-	outBuf, errBuf, err := s.collectContainerLogs(context.Background(), "abc123")
+	output := s.collectContainerLogs(context.Background(), "abc123")
+	outBuf, errBuf, err := output.stdout, output.stderr, output.err
 	require.Error(t, err)
 	require.NotNil(t, outBuf)
 	require.NotNil(t, errBuf)
