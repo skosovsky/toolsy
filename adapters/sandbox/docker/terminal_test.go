@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 	"testing/synctest"
+	"time"
 
 	"github.com/moby/moby/api/types/container"
 	"github.com/moby/moby/client"
@@ -77,9 +78,12 @@ func TestWaitPreservesBufferedTerminalWhenBothChannelsClose(t *testing.T) {
 			sb, err := New(WithClient(port))
 			require.NoError(t, err)
 
-			outcome := sb.waitForContainer(t.Context(), "test")
+			ctx, fail := context.WithCancelCause(t.Context())
+			outcome := sb.waitForContainer(ctx, "test", fail)
+			cause := context.Cause(ctx)
+			fail(nil)
 
-			require.ErrorIs(t, outcome.err, want)
+			require.ErrorIs(t, cause, want)
 			if want == nil {
 				require.EqualValues(t, 17, outcome.code)
 			}
@@ -184,5 +188,64 @@ func TestLogCloseDiagnosticPreservesOutcome(t *testing.T) {
 		} else {
 			require.Equal(t, "complete", res.Stdout)
 		}
+	}
+}
+
+type lateLogsClient struct {
+	slowStopClient
+
+	body io.ReadCloser
+}
+
+func (c *lateLogsClient) ContainerLogs(
+	context.Context,
+	string,
+	client.ContainerLogsOptions,
+) (client.ContainerLogsResult, error) {
+	return c.body, nil
+}
+
+type lateCloseBody struct {
+	readErr error
+	closes  int
+}
+
+func (b *lateCloseBody) Read([]byte) (int, error) {
+	time.Sleep(time.Second - time.Millisecond)
+	return 0, b.readErr
+}
+func (b *lateCloseBody) Close() error {
+	b.closes++
+	time.Sleep(2 * time.Millisecond)
+	return errors.New("close failed")
+}
+
+func TestFirstFailurePrecedesCleanup(t *testing.T) {
+	for _, op := range []string{"kill", "close"} {
+		t.Run(op, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				p := DefaultPolicy()
+				p.LogTimeout = time.Second
+				body := &lateCloseBody{readErr: errors.New("read failed")}
+				port := &lateLogsClient{body: body}
+				want := body.readErr
+				if op == "kill" {
+					port.waitErr = context.DeadlineExceeded
+					port.body = &blockedLogBody{done: make(chan struct{})}
+					want = exectool.ErrTimeout
+				}
+				sb, err := New(WithClient(port), WithPolicy(p))
+				require.NoError(t, err)
+
+				_, err = sb.Run(t.Context(), exectool.RunRequest{Language: "bash"})
+
+				require.ErrorIs(t, err, want)
+				require.ErrorIs(t, err, exectool.ErrSandboxCleanup)
+				require.True(t, port.removed)
+				if op == "close" {
+					require.Equal(t, 1, body.closes)
+				}
+			})
+		})
 	}
 }

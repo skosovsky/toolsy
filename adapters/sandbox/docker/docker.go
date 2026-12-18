@@ -210,7 +210,6 @@ func (s *Sandbox) Run(ctx context.Context, req exectool.RunRequest) (result exec
 type completion struct {
 	code     int64
 	duration time.Duration
-	err      error
 	cleanup  error
 }
 
@@ -219,16 +218,9 @@ func (s *Sandbox) collectExecution(ctx context.Context, containerID string) (exe
 	defer cancelExecution(nil)
 	finished := make(chan completion, 1)
 	go func() {
-		outcome := s.waitForContainer(executionCtx, containerID)
-		if outcome.err != nil {
-			cancelExecution(outcome.err)
-		}
-		finished <- outcome
+		finished <- s.waitForContainer(executionCtx, containerID, cancelExecution)
 	}()
-	output := s.collectContainerLogs(executionCtx, containerID)
-	if output.err != nil {
-		cancelExecution(output.err)
-	}
+	output := s.collectContainerLogs(executionCtx, containerID, cancelExecution)
 	outcome := <-finished
 	// Keep the first failure. Cancellation of the sibling operation is secondary.
 	primary := context.Cause(executionCtx)
@@ -345,12 +337,12 @@ func receiveWait(ctx context.Context, wait *client.ContainerWaitResult) (termina
 	return terminal{}, errors.New("missing wait response")
 }
 
-func (s *Sandbox) waitForContainer(ctx context.Context, id string) completion {
+func (s *Sandbox) waitForContainer(ctx context.Context, id string, fail context.CancelCauseFunc) completion {
 	wait := s.client.ContainerWait(ctx, id, client.ContainerWaitOptions{Condition: container.WaitConditionNotRunning})
 	start := time.Now()
 	message, err := receiveWait(ctx, &wait)
 	if err == nil && message.err == nil {
-		return completion{code: message.code, duration: time.Since(start), err: nil, cleanup: nil}
+		return completion{code: message.code, duration: time.Since(start), cleanup: nil}
 	}
 	if ctx.Err() != nil || toolsy.IsContextInterrupt(message.err) {
 		primary := ctx.Err()
@@ -364,11 +356,12 @@ func (s *Sandbox) waitForContainer(ctx context.Context, id string) completion {
 		if err != nil {
 			pending = &wait
 		}
-		return completion{code: 0, duration: 0, err: primary, cleanup: s.stopContainer(id, pending)}
+		// Release the logs reader and publish the cause before waiting for kill.
+		fail(primary)
+		return completion{code: 0, duration: 0, cleanup: s.stopContainer(id, pending)}
 	}
-	return completion{code: 0, duration: 0, cleanup: nil,
-		err: fmt.Errorf("%w: wait container: %w", exectool.ErrSandboxFailure, errors.Join(err, message.err)),
-	}
+	fail(fmt.Errorf("%w: wait container: %w", exectool.ErrSandboxFailure, errors.Join(err, message.err)))
+	return completion{}
 }
 
 // Moby sends status on an unbuffered channel. Drain it concurrently with kill,
@@ -409,13 +402,17 @@ func (s *Sandbox) stopContainer(id string, pending *client.ContainerWaitResult) 
 
 type transcript struct {
 	stdout, stderr *sandboxfs.CappedBuffer
-	err, cleanup   error
+	cleanup        error
 }
 
-func (s *Sandbox) collectContainerLogs(ctx context.Context, containerID string) transcript {
+func (s *Sandbox) collectContainerLogs(
+	ctx context.Context,
+	containerID string,
+	fail context.CancelCauseFunc,
+) transcript {
 	var output transcript
 	if ctxErr := ctx.Err(); ctxErr != nil {
-		output.err = collectionFailure(ctxErr)
+		fail(collectionFailure(ctxErr))
 		return output
 	}
 	logsCtx, logsCancel := context.WithTimeout(ctx, s.policy.LogTimeout)
@@ -424,21 +421,25 @@ func (s *Sandbox) collectContainerLogs(ctx context.Context, containerID string) 
 	opts.ShowStdout, opts.ShowStderr, opts.Follow = true, true, true
 	logs, err := s.client.ContainerLogs(logsCtx, containerID, opts)
 	if err != nil {
-		output.err = collectionFailure(err)
+		fail(collectionFailure(err))
 		return output
 	}
 	closeLogs := sync.OnceValue(logs.Close)
-	stopClose := context.AfterFunc(logsCtx, func() { _ = closeLogs() })
+	stopClose := context.AfterFunc(logsCtx, func() {
+		fail(collectionFailure(logsCtx.Err()))
+		_ = closeLogs()
+	})
 	output.stdout = sandboxfs.NewCappedBuffer("container stdout", s.policy.OutputBytes)
 	output.stderr = sandboxfs.NewCappedBuffer("container stderr", s.policy.OutputBytes)
 	demuxErr := demuxLogs(logs, output.stdout, output.stderr)
 	stopClose()
-	output.cleanup = closeLogs()
+	// A later deadline during Close must not replace a completed read or its error.
 	if logsCtx.Err() != nil {
-		output.err = collectionFailure(logsCtx.Err())
+		fail(collectionFailure(logsCtx.Err()))
 	} else if demuxErr != nil {
-		output.err = fmt.Errorf("%w: demux logs: %w", exectool.ErrSandboxFailure, demuxErr)
+		fail(fmt.Errorf("%w: demux logs: %w", exectool.ErrSandboxFailure, demuxErr))
 	}
+	output.cleanup = closeLogs()
 	return output
 }
 

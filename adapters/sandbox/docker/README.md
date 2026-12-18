@@ -72,7 +72,10 @@ must send one terminal status or error even on cancellation. Closing one channel
 other delivered a message. The adapter drains a pending wait concurrently
 with kill within its independent budget. A missing wait acknowledgement,
 failed log close or failed kill is observable through CleanupError even
-when forced removal succeeds. Close must return promptly.
+when forced removal succeeds. Close must return promptly. The first execution
+failure interrupts the other operation before waiting for kill or log close.
+A deadline reached during cleanup cannot replace the original execution error.
+Caller cancellation and caller deadlines still take precedence.
 
 WithClient accepts the exported focused Client interface. It contains only daemon
 capability discovery and owned container lifecycle/log methods; the Moby SDK client
