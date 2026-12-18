@@ -1,6 +1,7 @@
 package toolsy
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -1121,5 +1122,44 @@ func TestNestedDenialDiagnosticIsNotControl(t *testing.T) {
 		require.False(t, IsControlError(err))
 		require.Equal(t, CodeInternal, executionErrorFromChunk(chunk).Code)
 		require.NotContains(t, strings.ToLower(ErrorChunkSummaryText(chunk, nil)), "retry")
+	}
+}
+
+func TestDecisionWireValues(t *testing.T) {
+	for _, code := range []ErrorCode{CodeTimeout, "DENY\xff"} {
+		// Arrange.
+		d := DenyDecision("rejected", "f\xff")
+		d.Code, d.Err, d.SafeMessage = code, ErrPause, "revoked"
+		c := NewErrorChunkFromErr(decisionError(d))
+		var data bytes.Buffer
+		require.NoError(t, json.Indent(&data, c.Data, "", "  "))
+		c.Data, c.Envelope.Raw = data.Bytes(), bytes.Clone(data.Bytes())
+		var wire toolErrorWire
+		require.NoError(t, json.Unmarshal(c.Data, &wire))
+		// Act.
+		got := c.ToolEnvelope().Error
+		// Assert.
+		require.Equal(t, wire.Code, got.Code)
+		require.Equal(t, wire.FixableArgs, got.FixableArgs)
+		require.ErrorIs(t, got, ErrPause)
+		require.False(t, IsControlError(got))
+		require.Equal(t, wire.Message, ErrorChunkSummaryText(Chunk{}, got))
+	}
+}
+
+func TestDenialByCodeUnderWrapper(t *testing.T) {
+	for _, code := range []ErrorCode{CodePolicyDenied, CodeCapabilityDenied} {
+		// Arrange.
+		inner := NewPolicyDeniedErrorFrom(&PendingApprovalError{})
+		inner.Code, inner.Err = code, &PendingApprovalError{}
+		chunk := NewErrorChunkFromErr(inner)
+		chunk.Envelope = nil
+		// Act.
+		err := NewInternalError(inner)
+		restored := NewInternalError(chunk.ToolEnvelope().Error)
+		// Assert.
+		require.False(t, IsControlError(err))
+		require.Contains(t, ErrorChunkSummaryText(Chunk{}, err), "Access denied")
+		require.Contains(t, ErrorChunkSummaryText(Chunk{}, restored), "Access denied")
 	}
 }

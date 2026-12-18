@@ -177,6 +177,7 @@ func NewErrorChunkFromErr(err error) Chunk {
 			te = NewInternalError(errors.New("tool execution failed"))
 		}
 	}
+	te = wireSafeToolError(te)
 	llmMessage := errorChunkLLMMessage(te, err)
 	data, marshalErr := marshalToolErrorWire(te, llmMessage)
 	if marshalErr != nil {

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 )
 
 // ErrPolicyDenied is the sentinel for fail-closed policy/capability denial.
@@ -132,6 +133,26 @@ type decisionCauseError struct{ cause error }
 func (c *decisionCauseError) Error() string { return c.cause.Error() }
 func (c *decisionCauseError) Unwrap() error { return c.cause }
 
+func (e *ToolError) deniedAccess() bool {
+	return e != nil && (e.Code == CodePolicyDenied || e.Code == CodeCapabilityDenied)
+}
+
+func (*decisionCauseError) deniedAccess() bool { return true }
+
+// Inspect each wrapper, including every branch of [errors.Join]. [AsToolError]
+// alone would only see the first code, which can be an outer INTERNAL.
+func containsAccessDenial(err error) bool {
+	for ; err != nil; err = errors.Unwrap(err) {
+		if d, ok := err.(interface{ deniedAccess() bool }); ok && d.deniedAccess() {
+			return true
+		}
+		if joined, ok := err.(interface{ Unwrap() []error }); ok {
+			return slices.ContainsFunc(joined.Unwrap(), containsAccessDenial)
+		}
+	}
+	return false
+}
+
 // An authorization failure can wrap a local timeout, cancellation or
 // control sentinel for diagnostics. Only the outer decision owns delivery.
 func accessDenial(err error) *ToolError {
@@ -144,9 +165,7 @@ func accessDenial(err error) *ToolError {
 	if requiresOutcomeReconciliation(err) {
 		return nil
 	}
-	_, decision := errors.AsType[*decisionCauseError](err)
-	if !decision && te.Code != CodePolicyDenied && te.Code != CodeCapabilityDenied &&
-		!errors.Is(err, ErrPolicyDenied) && !errors.Is(err, ErrCapabilityDenied) {
+	if !containsAccessDenial(err) && !errors.Is(err, ErrPolicyDenied) && !errors.Is(err, ErrCapabilityDenied) {
 		return nil
 	}
 	return te
@@ -165,14 +184,14 @@ func decisionError(d Decision) error {
 	if d.Err == nil {
 		d.Err = ErrPolicyDenied
 	}
-	return &ToolError{
+	return wireSafeToolError(&ToolError{
 		Code:        d.Code,
 		Reason:      d.Reason,
 		Retryable:   d.Retryable,
 		FixableArgs: append([]string(nil), d.FixableArgs...),
 		SafeMessage: d.SafeMessage,
 		Err:         &decisionCauseError{cause: d.Err},
-	}
+	})
 }
 
 func evaluatePolicy(ctx context.Context, p Policy, req PolicyRequest) error {

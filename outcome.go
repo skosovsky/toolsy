@@ -187,14 +187,12 @@ func executionErrorFromChunk(c Chunk) *ToolError {
 	if c.MimeType == MimeTypeToolErrorJSON {
 		// Keep a local cause only when the typed error describes this exact
 		// wire result. Otherwise the public fields come from the wire.
+		var local *ToolError
 		if e := c.Envelope; e != nil && e.Kind == ToolEnvelopeKindError &&
-			e.MimeType == c.MimeType && bytes.Equal(e.Raw, c.Data) && e.Error != nil {
-			raw, err := marshalToolErrorWire(e.Error, errorChunkLLMMessage(e.Error, e.Error))
-			if err == nil && bytes.Equal(raw, c.Data) {
-				return cloneToolError(e.Error)
-			}
+			e.MimeType == c.MimeType && bytes.Equal(e.Raw, c.Data) {
+			local = e.Error
 		}
-		te, err := unmarshalToolErrorWire(c.Data)
+		te, err := decodeToolErrorWire(c.Data, local)
 		if err != nil {
 			return NewInternalError(fmt.Errorf("toolsy: corrupt tool error envelope: %w", err))
 		}

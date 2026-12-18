@@ -201,5 +201,9 @@ Only put client-visible information in those fields. Keep diagnostics in
 through `WithErrorFormatter`, `RunCall` and terminal streams. JSON alone
 carries the public decision fields without the Go cause. For structured
 tool errors, `Chunk.ToolEnvelope()` and `RunCall` use the wire fields if the
-typed error disagrees. An outer `NewInternalError` keeps its own code and
+typed error disagrees. This comparison uses decoded values including
+`message`. Reordering object keys or indenting both copies of the JSON
+preserves the local cause. `Envelope.Raw` must still match `Data` byte for
+byte. Invalid UTF-8 runs in decision fields become U+FFFD before delivery.
+An outer `NewInternalError` keeps its own code and
 cannot turn a nested denial into an approval request.

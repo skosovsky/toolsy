@@ -3,6 +3,8 @@ package toolsy
 import (
 	"encoding/json"
 	"errors"
+	"slices"
+	"strings"
 )
 
 // MimeTypeToolErrorJSON carries a structured [ToolError] envelope in error result chunks.
@@ -15,6 +17,25 @@ type toolErrorWire struct {
 	FixableArgs []string  `json:"fixable_args,omitempty"`
 	SafeMessage string    `json:"safe_message,omitempty"`
 	Message     string    `json:"message,omitempty"`
+}
+
+// Canonicalize once before attaching local diagnostics to JSON. Invalid
+// UTF-8 otherwise changes public values during serialization.
+func wireSafeToolError(te *ToolError) *ToolError {
+	out := cloneToolError(te)
+	out.Code = ErrorCode(strings.ToValidUTF8(string(te.Code), "\uFFFD"))
+	out.Reason = strings.ToValidUTF8(te.Reason, "\uFFFD")
+	out.SafeMessage = strings.ToValidUTF8(te.SafeMessage, "\uFFFD")
+	for i, arg := range out.FixableArgs {
+		out.FixableArgs[i] = strings.ToValidUTF8(arg, "\uFFFD")
+	}
+	return out
+}
+
+func (wire toolErrorWire) matches(te *ToolError) bool {
+	return te != nil && wire.Code == te.Code && wire.Retryable == te.Retryable &&
+		wire.Reason == te.Reason && wire.SafeMessage == te.SafeMessage &&
+		slices.Equal(wire.FixableArgs, te.FixableArgs) && wire.Message == errorChunkLLMMessage(te, te)
 }
 
 func marshalToolErrorWire(te *ToolError, llmMessage string) ([]byte, error) {
@@ -33,12 +54,19 @@ func marshalToolErrorWire(te *ToolError, llmMessage string) ([]byte, error) {
 }
 
 func unmarshalToolErrorWire(data []byte) (*ToolError, error) {
+	return decodeToolErrorWire(data, nil)
+}
+
+func decodeToolErrorWire(data []byte, local *ToolError) (*ToolError, error) {
 	var wire toolErrorWire
 	if err := json.Unmarshal(data, &wire); err != nil {
 		return nil, err
 	}
 	if wire.Code == "" {
 		return nil, errors.New("toolsy: tool error wire missing code")
+	}
+	if wire.matches(local) {
+		return cloneToolError(local), nil
 	}
 	te := &ToolError{ //nolint:exhaustruct_v5 // Err restored below when possible
 		Code:        wire.Code,
