@@ -476,3 +476,36 @@ func TestMakeChecksHiddenFunctionsByKind(t *testing.T) {
 		})
 	}
 }
+
+func TestMakeRejectsInconsistentEvents(t *testing.T) {
+	for _, tc := range []struct{ mode, body, main, flags, reason string }{
+		{"hidden failure", `t.Fatal("required")`, "m.Run(); os.Exit(0)", "", "failed=1"},
+		{"hidden subtest failure", `t.Run("sub",func(t *testing.T){t.Fatal("required")})`, "m.Run(); os.Exit(0)", "", "failed=2"},
+		{"repeat", `t.Log("marker")`, `if flag.Lookup("test.list").Value.String()=="" {m.Run()}; os.Exit(m.Run())`, "", "unexpected=["},
+		{"cpu", `t.Log("marker")`, "os.Exit(m.Run())", "-cpu=1,2", "GOFLAGS changes discovery"},
+		{"quoted cpu", `t.Log("marker")`, "os.Exit(m.Run())", "'-cpu=1,2'", "GOFLAGS changes discovery"},
+	} {
+		t.Run(tc.mode, func(t *testing.T) {
+			// Arrange.
+			root := makeFixture(t)
+			code := `//go:build live
+
+package fixture
+import ("flag"; "os"; "testing")
+func TestLiveRequired(t *testing.T){` + tc.body + `}
+func TestMain(m *testing.M){flag.Parse(); ` + tc.main + `}
+`
+			write(t, filepath.Join(root, "live_test.go"), []byte(code))
+			cmd := exec.CommandContext(t.Context(), "make", "test-live")
+			cmd.Dir = root
+			cmd.Env = append(os.Environ(), "GOFLAGS="+tc.flags)
+			// Act.
+			out, err := cmd.CombinedOutput()
+			// Assert.
+			if err == nil || !strings.Contains(string(out), tc.reason) ||
+				(tc.flags != "" && strings.Contains(string(out), "marker")) {
+				t.Fatalf("false success: %v %s", err, out)
+			}
+		})
+	}
+}

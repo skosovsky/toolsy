@@ -4,6 +4,7 @@ import json
 import os
 from pathlib import Path
 import re
+import shlex
 import subprocess
 import sys
 
@@ -31,9 +32,12 @@ def run(profile):
     # A scoped parent run must not change nested Make fixture inventories.
     for key in ("MAKEFLAGS", "MAKEOVERRIDES", "MFLAGS", "MODULES", "MAKEFILES", "RELEASE_MODULES"):
         os.environ.pop(key, None)
-    if re.search(r"(?:^|\s)--?(?:test\.)?(?:skip|run|bench|fuzz|list|tags|overlay)(?:=|\s|$)",
-                 subprocess.check_output(["go", "env", "GOFLAGS"], text=True)):
-        sys.exit("GOFLAGS changes discovery or selection")
+    goflags = subprocess.check_output(["go", "env", "GOFLAGS"], text=True)
+    blocked = {"skip", "run", "bench", "fuzz", "list", "tags", "overlay", "cpu",
+               "count", "exec", "failfast", "short", "race", "modfile"}
+    for flag in shlex.split(goflags):
+        if flag.partition("=")[0].lstrip("-").removeprefix("test.") in blocked:
+            sys.exit("GOFLAGS changes discovery or selection")
     prefixes = {"integration": "TestIntegration", "e2e": "TestE2E", "live": "TestLive"}
     prefix = prefixes.get(profile)
     tags = ["-tags=" + profile] if prefix or profile == "fuzz" else []
@@ -66,8 +70,10 @@ def run(profile):
     if profile == "fuzz":
         commands = [[*tags, "-run=^$", "-fuzz=^" + name + "$", "-fuzztime=30s", "-timeout=90s", package]
                     for package, name in sorted(selected)]
-    seen = Counter()
+    started = Counter()
+    finished = Counter()
     skipped = Counter()
+    failed = Counter()
     status = 0
     for command in commands:
         with subprocess.Popen(["go", "test", "-json", "-count=1", *command],
@@ -75,21 +81,33 @@ def run(profile):
             for line in proc.stdout:
                 print(line, end="")
                 event = json.loads(line)
-                if "Test" not in event:
+                action = event["Action"]
+                name = event.get("Test", "")
+                key = event.get("Package", ""), name
+                if action in ("fail", "build-fail"):
+                    failed[key] += 1
+                if not name:
                     continue
-                key = event["Package"], event["Test"]
-                terminal = ("run",) if profile == "bench" else ("pass", "fail", "skip")
-                if event["Action"] in terminal:
-                    seen[key] += 1
-                if event["Action"] == "skip":
+                if action == "skip":
                     skipped[key] += 1
+                if "/" in name:
+                    continue
+                if action == "run":
+                    started[key] += 1
+                elif action in ("pass", "fail", "skip"):
+                    finished[key] += 1
             status = proc.wait()
         print(profile, command, "exit", status)
-        if status:
+        if status or failed or (skipped and (tags or profile == "bench")):
             break
-    result = status or int(bool(selected - seen or ((tags or profile == "bench") and skipped)))
-    print(f"{profile} exit={result} executed={((selected & seen) - skipped).total()} "
-          f"skipped={skipped.total()} excluded={(tests - selected).total()} missing={sorted((selected - seen).elements())}")
+    # Successful benchmarks emit run without a terminal pass in go test -json.
+    completed = started if profile == "bench" else finished
+    missing = (selected - started) | (selected - completed)
+    unexpected = (started - selected) | (finished - selected)
+    result = status or int(bool(failed or missing or unexpected or ((tags or profile == "bench") and skipped)))
+    print(f"{profile} exit={result} executed={((started & completed) - skipped).total()} "
+          f"skipped={skipped.total()} excluded={(tests - selected).total()} failed={failed.total()} "
+          f"missing={sorted(missing.elements())} unexpected={sorted(unexpected.elements())}")
     if result:
         sys.exit(result)
     if profile == "cover":

@@ -39,8 +39,13 @@ GOWORK=off go test -race -tags=e2e -run '^TestE2E' ./...
 
 Recipes use tools from PATH and explicitly propagate command failures.
 CI runs lint, fresh unit tests, integration and e2e sequentially.
-Make checks the scanner version and database timestamp. Tagged suites must
-run every selected test. A skip in integration, e2e or live fails the gate.
+Make checks the scanner version and database timestamp. Make checks the number of top-level starts and completions against the
+inventory, including same-named tests in separate packages. Any failure event
+fails the target even if TestMain exits successfully. The report keeps the
+process exit code, skip reasons, unexpected executions and missing tests.
+Successful benchmarks have a start event without a final pass in Go JSON.
+Do not set GOFLAGS that change selection or repeat tests, including -cpu.
+Tagged suites must run every selected test. A skip in integration, e2e or live fails the gate.
 
 ## Toolsy prerequisites and modules
 
