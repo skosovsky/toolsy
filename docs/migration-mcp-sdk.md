@@ -16,7 +16,7 @@ as in `mcp/testdata/consumer/go.mod`, with `GOWORK=off`.
 | ListResources/Templates, Get/ListPrompts, iterators | SDK ClientSession methods and iterator APIs |
 | WithToolPolicyMapper | ImportConfig.Classify returning explicit trusted core options |
 | DiscoveryGeneration, Invalidations | Snapshot.Generation and Importer.Updates; stale proxies reject dispatch and replay |
-| ComputeSnapshotDigest | Snapshot.Digest: new SDK-visible domain, host identity + generation; discard old wire digest identities |
+| ComputeSnapshotDigest | ToolSnapshot.Digest in sdk-snapshot/v2 binds source, Bind nonce, routes, generation and SDK-visible descriptors |
 | Listen, Subscription handles, ACK/filter retirement | SDK subscription methods and notification options; no equivalent public ACK/filter/error handle in the pinned SDK |
 | ExtensionRegistry/Codec | Host-owned domain codecs and SDK-supported extension/metadata APIs; no duplicate wire registry |
 | HTTPError/auth decorators | SDK OAuth or host HTTPClient; BridgeError retains causes without printing remote secrets |
@@ -116,3 +116,21 @@ safe BridgeError text.
    data was lost or an effect is uncertain, do not send. Reconcile with
    the external system before taking further action. Retire the old
    importer, session and cache partitions.
+
+## Local names and checkpoint cutover
+
+Use named fields in ImportConfig and ToolSnapshot literals. Set LocalNames
+before ComposeClient, then rebuild local indexes from ToolSnapshot.Routes
+after each Discover. See the [routing contract](../mcp/README.md#local-routes).
+The mapping does not grant access. Recheck policy on cache hits and separate
+partitions by verified authority, snapshot and rights revision.
+
+Even with no renames, a v0.20.9 MCP manifest or a previous Bind cannot
+authorize the new route. In the stopped-world checkpoint transfer, compare
+the independently rebuilt session binding with the frozen checkpoint.
+A changed manifest means the transfer must stop for that session. Archive
+the old state, reconcile pending effects with the original server and create
+a fresh session under current authority. Do not rewrite the saved digest
+or carry over grants, operation keys for a new purpose, or old cache data.
+The external consumer fixture uses an echo checkpoint produced by the
+published v0.20.9 core and adapter with the same schema and identity.

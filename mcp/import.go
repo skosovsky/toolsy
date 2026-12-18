@@ -11,6 +11,8 @@ import (
 	"errors"
 	"fmt"
 	"reflect"
+	"regexp"
+	"slices"
 	"sync"
 	"sync/atomic"
 	"unicode/utf8"
@@ -183,6 +185,8 @@ type Invalidation struct {
 
 // ToolSnapshot owns descriptors independently of SDK cache and executable tools.
 type ToolSnapshot struct {
+	// Routes maps local names to original remote names independently of the executable tools.
+	Routes      map[string]string
 	Identity    string
 	Generation  uint64
 	Digest      string
@@ -194,6 +198,7 @@ type ToolSnapshot struct {
 type Importer struct {
 	session    *sdk.ClientSession
 	identity   string
+	binding    string
 	config     ImportConfig
 	ctx        context.Context
 	cancel     context.CancelCauseFunc
@@ -281,20 +286,23 @@ func (i *Importer) Discover(ctx context.Context) (ToolSnapshot, error) {
 	if err != nil {
 		return ToolSnapshot{}, err
 	}
+	routes, err := i.routes(descriptors)
+	if err != nil {
+		return ToolSnapshot{}, &BridgeError{Kind: "local routes", Cause: err}
+	}
+	digest, err := i.routeDigest(start+1, toolListMethod, descriptors, routes)
+	if err != nil {
+		return ToolSnapshot{}, &BridgeError{Kind: "snapshot", Cause: err}
+	}
 	var tools []toolsy.Tool
 	for _, descriptor := range descriptors {
-		tool, buildErr := i.proxy(ctx, descriptor, start+1)
+		local := i.localName(descriptor.Name)
+		tool, buildErr := i.proxy(ctx, descriptor, start+1, local, digest)
 		if buildErr != nil {
 			return ToolSnapshot{}, &BridgeError{Kind: "tool construction", Cause: buildErr}
 		}
 		tools = append(tools, tool)
 	}
-	raw, err := json.Marshal(descriptors)
-	if err != nil {
-		return ToolSnapshot{}, &BridgeError{Kind: "snapshot", Cause: err}
-	}
-	domain, _ := json.Marshal([]any{"toolsy/mcp/sdk-snapshot/v1", i.identity, start + 1, toolListMethod})
-	digest := sha256.Sum256(append(domain, raw...))
 	i.mu.Lock()
 	if i.closed || i.generation != start {
 		i.mu.Unlock()
@@ -309,7 +317,8 @@ func (i *Importer) Discover(ctx context.Context) (ToolSnapshot, error) {
 	return ToolSnapshot{
 		Identity:    i.identity,
 		Generation:  start + 1,
-		Digest:      hex.EncodeToString(digest[:]),
+		Digest:      digest,
+		Routes:      routes,
 		Descriptors: descriptors,
 		Tools:       tools,
 	}, nil
@@ -370,7 +379,64 @@ func (i *Importer) fetchCatalog(ctx context.Context) ([]*sdk.Tool, error) {
 	return descriptors, nil
 }
 
-func (i *Importer) proxy(ctx context.Context, descriptor *sdk.Tool, generation uint64) (toolsy.Tool, error) {
+var localToolName = regexp.MustCompile(`^[A-Za-z0-9_.-]{1,128}$`)
+
+func (i *Importer) localName(remote string) string {
+	if name, ok := i.config.LocalNames[remote]; ok {
+		return name
+	}
+	return remote
+}
+
+func (i *Importer) routes(descriptors []*sdk.Tool) (map[string]string, error) {
+	routes := make(map[string]string, len(descriptors))
+	matched := 0
+	for _, descriptor := range descriptors {
+		remote := descriptor.Name
+		if _, ok := i.config.LocalNames[remote]; ok {
+			matched++
+		}
+		local := i.localName(remote)
+		if !localToolName.MatchString(local) || routes[local] != "" {
+			return nil, ErrUnsupported
+		}
+		routes[local] = remote
+	}
+	if matched != len(i.config.LocalNames) {
+		return nil, ErrUnsupported
+	}
+	return routes, nil
+}
+
+func (i *Importer) routeDigest(
+	generation uint64,
+	method string,
+	descriptors []*sdk.Tool,
+	routes map[string]string,
+) (string, error) {
+	raw, err := json.Marshal(
+		[]any{"toolsy/mcp/sdk-snapshot/v2", i.identity, i.binding, generation, method, descriptors, routes},
+	)
+	if err != nil {
+		return "", err
+	}
+	digest := sha256.Sum256(raw)
+	return hex.EncodeToString(digest[:]), nil
+}
+
+// Bind the effective version before NewProxyTool captures its prepared manifest.
+func routeVersion(digest, local string) toolsy.ToolOption {
+	return func(cfg *toolsy.ToolConfig) {
+		cfg.Manifest.Version = "mcp/v2/" + digest + "/" + local + "/" + cfg.Manifest.Version
+	}
+}
+
+func (i *Importer) proxy(
+	ctx context.Context,
+	descriptor *sdk.Tool,
+	generation uint64,
+	local, digest string,
+) (toolsy.Tool, error) {
 	if i.config.Classify == nil {
 		return nil, errors.New("mcp imported tools require explicit host classification")
 	}
@@ -382,6 +448,7 @@ func (i *Importer) proxy(ctx context.Context, descriptor *sdk.Tool, generation u
 	if err != nil {
 		return nil, err
 	}
+	options = slices.Clone(options)
 	schema, err := json.Marshal(descriptor.InputSchema)
 	if err != nil {
 		return nil, err
@@ -401,14 +468,15 @@ func (i *Importer) proxy(ctx context.Context, descriptor *sdk.Tool, generation u
 		}
 		options = append(options, toolsy.WithOutputSchema(object))
 	}
-	name := descriptor.Name
+	remote := descriptor.Name
+	options = append(options, routeVersion(digest, local))
 	hasSchema := descriptor.OutputSchema != nil
-	base, err := toolsy.NewProxyTool(name, descriptor.Description, schema,
+	base, err := toolsy.NewProxyTool(local, descriptor.Description, schema,
 		func(ctx context.Context, _ *toolsy.RunEnv, args []byte, yield func(toolsy.Chunk) error) error {
 			if staleErr := i.check(generation); staleErr != nil {
 				return staleErr
 			}
-			return i.call(ctx, generation, name, args, hasSchema, yield)
+			return i.call(ctx, generation, remote, args, hasSchema, i.currentYield(generation, yield))
 		}, options...)
 	if err != nil {
 		return nil, err
@@ -437,12 +505,18 @@ func (t *importTool) Execute(
 	if err := t.importer.check(t.generation); err != nil {
 		return err
 	}
-	return t.Tool.Execute(ctx, env, input, func(chunk toolsy.Chunk) error {
-		if err := t.importer.check(t.generation); err != nil {
+	return t.Tool.Execute(ctx, env, input, t.importer.currentYield(t.generation, yield))
+}
+
+// Check once at the producer boundary before profiles capture a fresh
+// result and again at delivery, which also covers profile replay.
+func (i *Importer) currentYield(generation uint64, yield func(toolsy.Chunk) error) func(toolsy.Chunk) error {
+	return func(chunk toolsy.Chunk) error {
+		if err := i.check(generation); err != nil {
 			return err
 		}
 		return yield(chunk)
-	})
+	}
 }
 
 func (i *Importer) child(ctx context.Context) (context.Context, context.CancelFunc) {
@@ -478,6 +552,10 @@ func (i *Importer) ResourceTool() (toolsy.Tool, error) {
 	generation, err := i.current()
 	if err != nil {
 		return nil, err
+	}
+	digest, err := i.routeDigest(generation, resourceReadMethod, nil, nil)
+	if err != nil {
+		return nil, &BridgeError{Kind: "resource binding", Cause: err}
 	}
 	base, err := toolsy.NewProxyTool(
 		"mcp_read_resource",
@@ -530,7 +608,7 @@ func (i *Importer) ResourceTool() (toolsy.Tool, error) {
 			if encodeErr != nil {
 				return encodeErr
 			}
-			return yield(
+			return i.currentYield(generation, yield)(
 				toolsy.Chunk{ //nolint:exhaustruct_v5 // Optional payload fields and zero-value synchronization are deliberate.
 					Event:       toolsy.EventResult,
 					MimeType:    toolsy.MimeTypeJSON,
@@ -539,7 +617,7 @@ func (i *Importer) ResourceTool() (toolsy.Tool, error) {
 				},
 			)
 		},
-		toolsy.WithReadOnly(),
+		toolsy.WithReadOnly(), routeVersion(digest, "mcp_read_resource"),
 	)
 	if err != nil {
 		return nil, err

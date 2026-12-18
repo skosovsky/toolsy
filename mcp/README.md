@@ -49,10 +49,40 @@ its category while retaining causes through `errors.Is/As`.
 
 Snapshots own mutable SDK DTOs independently of compiled tools and the SDK cache.
 Every successful discovery and notification revokes old generations, including
-cached replay. Digest domain `toolsy/mcp/sdk-snapshot/v1` binds SDK-visible tools,
-authority identity, generation and method. It is not the legacy raw wire digest.
-The host's result-cache partition must also bind that identity/generation; remote
-TTL/cacheScope is not execution authority or permission to cache results.
+cached replay.
+
+## Local routes
+
+Set `ImportConfig.LocalNames` to a partial map from remote name to local
+name before ComposeClient. For example, map `search` to `east_search`
+on one client and `west_search` on another. Composition copies the map.
+Each discovery requires every configured key in the SDK-visible catalog.
+Unmapped names keep their spelling. Final names must be unique and match
+`[A-Za-z0-9_.-]{1,128}`. Unknown keys, invalid names and collisions return
+a BridgeError with ErrUnsupported, no partial snapshot and no generation
+change from the failed discovery. Only the local name is registered.
+
+ToolSnapshot.Routes maps local to remote. Tools and Descriptors correspond
+by index. Descriptors and the separate copy given to Classify retain remote
+names. Editing the returned table or descriptors cannot retarget a call.
+The importer sends the original name on its bound session.
+
+The `toolsy/mcp/sdk-snapshot/v2` digest binds the verified authority identity,
+a fresh per-Bind nonce, generation, method, complete SDK-visible descriptors
+including schemas, and the route table. The manifest Version carries the
+digest and classifier version before prepared dispatch, cache lookup,
+approval and replay. A resource reader has a separate method binding.
+Binding again on another session changes these identities even when the
+authority and generation number match. Close old importers on cutover.
+Rebuild all v1 snapshots, indexes and registries through Discover. Refuse
+old checkpoints, grants and outstanding operations on changed routes.
+Reconcile with the original source before a distinct host decision.
+
+Partition the host cache by verified source, snapshot and current rights
+revision. Check current authorization independently on every request,
+including replay. Discover can read the SDK TTL cache. Neither freshness
+nor a binding proves current permission. On invalidation rebuild selection
+and reconcile any in-flight effects without automatically resending them.
 
 Adapter defaults: 128 pages, 10000 tools, 8 MiB serialized SDK descriptors,
 32 concurrent calls, 64 progress events per call, 64 invalidation events.

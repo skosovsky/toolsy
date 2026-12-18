@@ -28,6 +28,7 @@ func run(ctx context.Context) error {
 			return &sdk.CallToolResult{StructuredContent: req.Params.Arguments}, nil
 		})
 	hooks, options, err := bridge.ComposeClient(nil, bridge.ImportConfig{
+		LocalNames: map[string]string{"echo": "east_echo"},
 		Classify: func(context.Context, *sdk.Tool) ([]toolsy.ToolOption, error) {
 			return []toolsy.ToolOption{toolsy.WithReadOnly()}, nil // Trusted fixture only.
 		},
@@ -65,7 +66,7 @@ func run(ctx context.Context) error {
 	}
 	return registry.Execute(
 		ctx,
-		toolsy.ToolCall{ToolName: "echo", Input: toolsy.ToolInput{ArgsJSON: []byte(`{"n":7}`)}},
+		toolsy.ToolCall{ToolName: "east_echo", Input: toolsy.ToolInput{ArgsJSON: []byte(`{"n":7}`)}},
 		func(chunk toolsy.Chunk) error {
 			if chunk.Event == toolsy.EventResult {
 				fmt.Println(string(chunk.Data))

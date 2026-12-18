@@ -2,8 +2,11 @@ package mcp
 
 import (
 	"context"
+	"crypto/rand"
 	"errors"
+	"maps"
 	"sync"
+	"unicode/utf8"
 
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 
@@ -12,6 +15,8 @@ import (
 
 // ImportConfig configures adapter admission and projection, not SDK transports.
 type ImportConfig struct {
+	// LocalNames maps remote tool names to local registry names. Unmapped names stay unchanged.
+	LocalNames       map[string]string
 	MaxPages         int
 	MaxTools         int
 	MaxSnapshotBytes int
@@ -37,6 +42,7 @@ func ComposeClient(options *sdk.ClientOptions, config ImportConfig) (*ClientHook
 	if err := config.defaults(); err != nil {
 		return nil, nil, err
 	}
+	config.LocalNames = maps.Clone(config.LocalNames)
 	var owned sdk.ClientOptions
 	if options != nil {
 		owned = *options
@@ -202,13 +208,16 @@ func (h *ClientHooks) lookup(session *sdk.ClientSession) *Importer {
 func (h *ClientHooks) Bind(session *sdk.ClientSession, identity string) (*Importer, error) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	if h.client == nil || session == nil || identity == "" || h.sessions[session] != nil || !h.seen[session] {
+	if h.client == nil || session == nil || identity == "" || !utf8.ValidString(identity) ||
+		h.sessions[session] != nil ||
+		!h.seen[session] {
 		return nil, errors.New("mcp binding requires installed hooks, session and unique authority identity")
 	}
 	ctx, cancel := context.WithCancelCause(context.Background())
 	i := &Importer{ //nolint:exhaustruct_v5 // Optional payload fields and zero-value synchronization are deliberate.
 		session:   session,
 		identity:  identity,
+		binding:   rand.Text(),
 		config:    h.config,
 		ctx:       ctx,
 		cancel:    cancel,
