@@ -69,7 +69,9 @@ func setup(
 		toolsy.JSONResultCodec[args, string]{},
 		"host",
 		time.Now,
-		func(s subject, c scope) (string, string, error) { return s.ID, c.ID, nil },
+		func(s subject, c scope, a activity) (string, string, string, error) {
+			return s.ID, c.ID, a.Identity, nil
+		},
 	)
 	if err != nil {
 		t.Fatal(err)

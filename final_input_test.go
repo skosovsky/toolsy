@@ -359,7 +359,7 @@ func TestFinalAsyncInput(t *testing.T) {
 		t.Context(),
 		NewRunEnv(nil, WithRunExecutionProfile(profile)),
 		input,
-		func(Chunk) error { return nil },
+		func(Chunk) error { input.ArgsJSON[0] = '!'; return nil },
 	)
 	input.ArgsJSON[0] = 'x'
 	// Assert.
@@ -869,4 +869,42 @@ func TestFinalContextPresence(t *testing.T) {
 	require.Equal(t, policy, partitions)
 	require.Equal(t, []bool{false, true}, effects)
 	require.NotNil(t, metadata.Metadata)
+}
+
+func TestFinalAsyncSubject(t *testing.T) {
+	// Arrange.
+	type principal struct{ Account string }
+	user := &principal{Account: "one"}
+	done := make(chan error, 1)
+	var seen, checked string
+	base, err := NewTool("test", "test", func(_ context.Context, env *RunEnv, _ struct{}) (string, error) {
+		seen = env.CallContext().Subject.(*principal).Account
+		return "ok", nil
+	})
+	require.NoError(t, err)
+	async := AsAsyncTool(base, WithOnComplete(func(_ context.Context, _ string, _ []Chunk, err error) { done <- err }))
+	reg := mustBuildRegistry(
+		t,
+		[]Tool{async},
+		WithPolicy("account", PolicyFunc(func(_ context.Context, r PolicyRequest) Decision {
+			checked = r.CallContext.Subject.(*principal).Account
+			return AllowDecision()
+		})),
+	)
+	// Act.
+	err = reg.Execute(
+		t.Context(),
+		ToolCall{ToolName: "test", Input: ToolInput{ArgsJSON: []byte("{}")}, CallContext: CallContext{Subject: user}},
+		func(Chunk) error { user.Account = "two"; return nil },
+	)
+	// Assert.
+	require.NoError(t, err)
+	select {
+	case bgErr := <-done:
+		require.NoError(t, bgErr)
+	case <-time.After(5 * time.Second):
+		t.Fatal("no async result")
+	}
+	require.Equal(t, "one", checked)
+	require.Equal(t, checked, seen)
 }

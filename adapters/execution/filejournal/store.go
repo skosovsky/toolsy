@@ -5,6 +5,7 @@ package filejournal
 import (
 	"context"
 	"encoding/json"
+	jsonv2 "encoding/json/v2"
 	"errors"
 	"fmt"
 	"io"
@@ -159,7 +160,9 @@ func (s *Store) load() (*toolsy.MemoryOperationStore, error) {
 		return nil, ErrLimitExceeded
 	}
 	var snapshot toolsy.OperationSnapshot
-	if err = json.Unmarshal(raw, &snapshot); err != nil {
+	// A permissive decoder could turn damaged identifiers into valid U+FFFD
+	// text before the binding comparison. Reject ambiguous objects as well.
+	if err = jsonv2.Unmarshal(raw, &snapshot, jsonv2.RejectUnknownMembers(true)); err != nil {
 		return nil, fmt.Errorf("filejournal: corrupt journal: %w", err)
 	}
 	return toolsy.RestoreOperationStore(snapshot)

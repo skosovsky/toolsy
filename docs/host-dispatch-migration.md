@@ -45,7 +45,10 @@ Use manifests from `dispatcher.Manifests()` for prompt tool declarations. Serial
 the source schema, preserving dialect and exact-number semantics. Do not infer it
 again or turn visibility/capabilities into authorization. Install `recipe.Profile`
 in the registry before creating the restricted view/Session; see the runnable
-example for actual setup, not just the abbreviated request above.
+example for actual setup. Change the identity callback to accept activity
+along with subject and scope and return a third string, the activity key.
+Use a stable one-to-one encoding of your activity type, including any private
+identity fields. Reconcile outstanding actions before switching rules.
 
 Handle admission failure before any effects. Each Result retains Outcome and Err;
 process its Decision before scheduling another tool or asking the model again.

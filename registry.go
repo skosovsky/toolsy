@@ -393,7 +393,7 @@ func (r *Registry) executeWithSummary(
 		execEnv = NewRunEnv(nil)
 	}
 	call.Input = call.Input.Clone()
-	call.CallContext = bindCallMetadata(call.CallContext, call)
+	call.CallContext = preparedContextSnapshot(bindCallMetadata(call.CallContext, call))
 	if r.opts.view.ID != "" {
 		call.CallContext = bindViewMetadata(call.CallContext, r.opts.view.ID)
 	}

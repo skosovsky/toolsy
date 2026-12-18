@@ -112,7 +112,7 @@ func cloneToolCall(call ToolCall) ToolCall {
 		ToolName:    call.ToolName,
 		Input:       call.Input.Clone(),
 		Env:         call.Env,
-		CallContext: cloneCallContext(call.CallContext),
+		CallContext: preparedContextSnapshot(call.CallContext),
 	}
 }
 

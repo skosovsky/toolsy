@@ -125,15 +125,18 @@ func (t *asyncTool) Execute(ctx context.Context, env *RunEnv, input ToolInput, y
 	if err != nil {
 		return err
 	}
+	// Acceptance transfers ownership back to the caller, who may immediately
+	// reuse the input and host objects, including from within yield itself.
+	clonedInput := input.Clone()
+	bgEnv := env.cloneForExecute(clonedInput.Attachments, env.async, preparedContextSnapshot(env.callContext))
 	if err := t.yieldAsyncAccepted(ctx, taskID, yield); err != nil {
 		return err
 	}
-	clonedInput := input.Clone()
 	var bgDone func()
 	if env.async != nil {
 		bgDone = env.async.trackBackground()
 	}
-	go t.runBackground(ctx, env, clonedInput, taskID, bgDone)
+	go t.runBackground(ctx, bgEnv, clonedInput, taskID, bgDone)
 	return nil
 }
 
@@ -198,7 +201,6 @@ func (t *asyncTool) runBackground(
 		baseCtx, cancel = context.WithTimeout(baseCtx, t.opts.timeout)
 		defer cancel()
 	}
-	bgEnv := env.cloneForExecute(input.Attachments, env.async)
 
 	var executionErr error
 	defer func() {
@@ -208,7 +210,7 @@ func (t *asyncTool) runBackground(
 		t.invokeOnComplete(baseCtx, taskID, collected, executionErr)
 	}()
 
-	executionErr = t.next.Execute(baseCtx, bgEnv, input, collectYield)
+	executionErr = t.next.Execute(baseCtx, env, input, collectYield)
 	if executionErr == nil {
 		executionErr = backgroundYieldErr
 	}

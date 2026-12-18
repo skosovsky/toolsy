@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -20,7 +21,10 @@ type subject struct {
 	Allowed bool
 }
 type scope struct{ ID string }
-type activity struct{ Key string }
+type activity struct {
+	Key      string
+	revision int
+}
 type args struct {
 	ID   int64   `json:"id"`
 	Note *string `json:"note,omitempty"`
@@ -210,7 +214,9 @@ func newVariantFixture(
 			toolsy.JSONResultCodec[args, string]{},
 			"host",
 			func() time.Time { return f.now },
-			func(s subject, c scope) (string, string, error) { return s.ID, c.ID, nil },
+			func(s subject, c scope, a activity) (string, string, string, error) {
+				return s.ID, c.ID, strconv.Itoa(a.revision) + ":" + a.Key, nil
+			},
 		)
 		if profileErr != nil {
 			t.Fatal(profileErr)
@@ -939,5 +945,32 @@ func TestAuthorizationDiagnosticsDoNotGrantApproval(t *testing.T) {
 		if decision != recipe.Deny || strings.Contains(summary, "Retry later") {
 			t.Errorf("decision=%s summary=%q", decision, summary)
 		}
+	}
+}
+
+func TestAC6BinaryActivityBinding(t *testing.T) {
+	for _, field := range []string{"dependency", "activity", "private"} {
+		t.Run(field, func(t *testing.T) {
+			// Arrange.
+			f := newFixture(t, "approval", nil, nil, true)
+			r := req("a")
+			r.DependencyFingerprint = "\xff"
+			r.ActivityIdentity.Key = "\xff"
+			r = approve(t, f, r, false)
+			switch field {
+			case "dependency":
+				r.DependencyFingerprint = "\xfe"
+			case "activity":
+				r.ActivityIdentity.Key = "\xfe"
+			case "private":
+				r.ActivityIdentity.revision++
+			}
+			// Act.
+			out := one(t, f.d, r)
+			// Assert.
+			if out.Decision != "deny" || f.calls.Load() != 0 {
+				t.Fatalf("decision=%v calls=%v", out.Decision, f.calls.Load())
+			}
+		})
 	}
 }

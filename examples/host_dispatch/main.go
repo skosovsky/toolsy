@@ -38,7 +38,7 @@ func run() error {
 		toolsy.JSONResultCodec[args, string]{},
 		"host",
 		time.Now,
-		func(s subject, c scope) (string, string, error) { return s.ID, c.ID, nil },
+		func(s subject, c scope, a activity) (string, string, string, error) { return s.ID, c.ID, a.Key, nil },
 	)
 	if err != nil {
 		return err

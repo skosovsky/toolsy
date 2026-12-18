@@ -69,7 +69,11 @@ Reducer failure stops scheduling and does not authorize a repeat tool dispatch.
 
 The operation profile receives the prepared canonical arguments and authenticated
 context. Its binding covers subject/scope, tool, manifest/view/policy fingerprints,
-args and attachment bytes plus host dependency identity. Description derives from
+args and attachment bytes plus host dependency identity. The host maps
+subject, scope and activity to two authenticated UTF-8 identities and a stable
+nonempty activity key. Include private fields that distinguish activities.
+The recipe encodes this key and DependencyFingerprint as separate binary
+strings under `host-dispatch.activity.v2`. Description derives from
 the same snapshot. Editing any bound value invalidates the grant. Current policy
 is reevaluated before dispatch and before completed replay. Two authorized resume
 attempts may cause at most one handler invocation.

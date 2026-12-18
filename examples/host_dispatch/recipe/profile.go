@@ -10,13 +10,15 @@ import (
 )
 
 // Profile binds the trusted request to the prepared invocation, never model text.
-// Identity authenticates/maps BYOT values in the host. The clock and store are host-owned.
+// Identity returns authenticated subject and scope text plus a stable nonempty
+// binary activity key. The host must include every distinguishing part of A,
+// including private fields. The clock and store are host-owned.
 func Profile[S, C any, A comparable](
 	store toolsy.OperationStore,
 	codec toolsy.ResultCodec,
 	issuer string,
 	clock func() time.Time,
-	identity func(S, C) (string, string, error),
+	identity func(S, C, A) (string, string, string, error),
 ) (*toolsy.OperationProfile, error) {
 	if identity == nil {
 		return nil, errors.New("host dispatch: identity mapper required")
@@ -32,14 +34,17 @@ func Profile[S, C any, A comparable](
 			if err != nil {
 				return toolsy.OperationIntent{}, err
 			}
-			subject, scope, err := identity(typed.Subject, typed.Scope)
+			subject, scope, activity, err := identity(typed.Subject, typed.Scope, r.ActivityIdentity)
 			if err != nil {
 				return toolsy.OperationIntent{}, err
 			}
+			if activity == "" {
+				return toolsy.OperationIntent{}, errors.New("host dispatch: activity key required")
+			}
 			dependency, err := json.Marshal(struct {
-				Dependency string `json:"dependency"`
-				Activity   A      `json:"activity"`
-			}{r.DependencyFingerprint, r.ActivityIdentity})
+				Dependency []byte `json:"dependency"`
+				Activity   []byte `json:"activity"`
+			}{[]byte(r.DependencyFingerprint), []byte(activity)})
 			if err != nil {
 				return toolsy.OperationIntent{}, err
 			}
@@ -52,7 +57,7 @@ func Profile[S, C any, A comparable](
 				GrantID:           r.GrantID,
 				PolicyFingerprint: r.PolicyFingerprint,
 				CanonicalDigest:   string(dependency),
-				CanonicalRules:    "prepared-json-and-attachments",
+				CanonicalRules:    "host-dispatch.activity.v2",
 				DownstreamKey:     r.OperationID,
 				DisplayJSON:       p.Input.ArgsJSON,
 			}, nil

@@ -3,6 +3,7 @@
 package filejournal
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -376,4 +377,38 @@ func TestJournalCanonicalRulesIdentity(t *testing.T) {
 	require.Error(t, putErr)
 	require.Error(t, claimErr)
 	require.False(t, decision.Dispatch)
+}
+
+func TestJournalReadIdentity(t *testing.T) {
+	for _, tc := range []struct {
+		name, text string
+		valid      bool
+	}{
+		{"replacement", "rules-\ufffd", true}, {"invalid", "rules-\xff", false}, {"surrogate", `rules-\ud800`, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			// Arrange.
+			path := filepath.Join(t.TempDir(), "journal.json")
+			now := time.Unix(1000, 0)
+			store := seedJournal(t, path, now)
+			raw, err := os.ReadFile(path)
+			require.NoError(t, err)
+			damaged := bytes.Replace(raw, []byte(`"rules"`), []byte(`"`+tc.text+`"`), 1)
+			require.NoError(t, os.WriteFile(path, damaged, privateEffectMode))
+			claim := journalClaim(now)
+			claim.Binding.CanonicalRules = "rules-\ufffd"
+			// Act.
+			decision, err := store.Claim(t.Context(), claim)
+			// Assert.
+			require.Equal(t, tc.valid, decision.Dispatch)
+			if tc.valid {
+				require.NoError(t, err)
+				return
+			}
+			require.Error(t, err)
+			after, readErr := os.ReadFile(path)
+			require.NoError(t, readErr)
+			require.Equal(t, damaged, after)
+		})
+	}
 }

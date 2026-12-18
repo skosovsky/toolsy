@@ -113,7 +113,7 @@ func (e *RunEnv) CallContext() CallContext {
 	if e == nil {
 		return CallContext{}
 	}
-	return cloneCallContext(e.callContext)
+	return preparedContextSnapshot(e.callContext)
 }
 
 func cloneCallContext(c CallContext) CallContext {

@@ -7,7 +7,10 @@ fresh execution prints a reducer effect. No provider credentials are required.
 
 `recipe` is host application code: BYOT Request carries provider CallID separately
 from OperationID, AttemptID and ActivityIdentity, plus trusted subject/scope and
-current policy/dependency fingerprints. The caller supplies a restricted view;
+current policy/dependency fingerprints. Its identity callback supplies the
+authenticated subject, scope and a stable activity key. Here the key is the
+entire activity identity. For a composite type encode every distinguishing
+field, including private ones. The caller supplies a restricted view;
 that same view creates the Session and the advertised manifests. `Profile` must
 be installed in the registry before constructing the view. Tools requiring
 approval must not be invoked without that prepared execution profile. This demo
