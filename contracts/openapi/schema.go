@@ -30,135 +30,6 @@ func keys(value map[string]any) []string {
 	return result
 }
 
-// Collect edges once per component. A cycle is unsupported even when the
-// caller's operation filter would hide every use of that component.
-func checkReferences(source map[string]any) error {
-	edges := map[string][]string{}
-	for key, value := range source {
-		if key == "components" || strings.HasPrefix(key, "x-") {
-			continue
-		}
-		if err := collectReferences(value, key == "paths", nil); err != nil {
-			return err
-		}
-	}
-	for category, entries := range object(source["components"]) {
-		if strings.HasPrefix(category, "x-") {
-			continue
-		}
-		for name, value := range object(entries) {
-			id := "#/components/" + category + "/" + name
-			var refs []string
-			if err := collectReferences(value, false, &refs); err != nil {
-				return err
-			}
-			edges[id] = refs
-		}
-	}
-	return checkComponentGraph(edges)
-}
-
-func checkComponentGraph(edges map[string][]string) error {
-	// Remove one layer of leaves at a time without expanding shared schemas.
-	pending := map[string]int{}
-	parents := map[string][]string{}
-	var leaves []string
-	for name, refs := range edges {
-		pending[name] = len(refs)
-		if len(refs) == 0 {
-			leaves = append(leaves, name)
-		}
-		for _, ref := range refs {
-			if _, ok := edges[ref]; !ok {
-				return unsupported("unresolved component " + ref)
-			}
-			parents[ref] = append(parents[ref], name)
-		}
-	}
-	return removeLeaves(pending, parents, leaves)
-}
-
-func removeLeaves(pending map[string]int, parents map[string][]string, leaves []string) error {
-	for depth := 0; len(leaves) > 0; depth++ {
-		if depth > maxProjectionDepth {
-			return unsupported("reference depth limit")
-		}
-		var next []string
-		for _, leaf := range leaves {
-			delete(pending, leaf)
-			for _, parent := range parents[leaf] {
-				pending[parent]--
-				if pending[parent] == 0 {
-					next = append(next, parent)
-				}
-			}
-		}
-		leaves = next
-	}
-	if len(pending) != 0 {
-		return unsupported("component reference cycle")
-	}
-	return nil
-}
-
-// Named dictionaries contain a schema or another protocol object at each
-// value. A key like "default" in such a dictionary is not a literal keyword.
-func collectReferences(value any, named bool, refs *[]string) error {
-	switch v := value.(type) {
-	case []any:
-		for _, child := range v {
-			if err := collectReferences(child, false, refs); err != nil {
-				return err
-			}
-		}
-	case map[string]any:
-		return collectObjectReferences(v, named, refs)
-	}
-	return nil
-}
-
-func collectObjectReferences(v map[string]any, named bool, refs *[]string) error {
-	if ref, ok := v["$ref"]; ok && !named {
-		if len(v) != 1 {
-			return unsupported("component references cannot have sibling fields")
-		}
-		pointer := stringValue(ref)
-		if !strings.HasPrefix(pointer, "#/components/") {
-			return unsupported("external or non-component reference " + pointer)
-		}
-		if refs != nil {
-			*refs = append(*refs, pointer)
-		}
-		return nil
-	}
-	for key, child := range v {
-		if !named &&
-			(key == "example" || key == defaultKeyword || key == "enum" || key == "value" || strings.HasPrefix(key, "x-")) {
-			continue
-		}
-		if err := collectReferences(child, !named && referenceDictionary(key), refs); err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
-func referenceDictionary(key string) bool {
-	switch key {
-	case propertiesKeyword,
-		"responses",
-		"content",
-		"headers",
-		"examples",
-		"links",
-		"callbacks",
-		"encoding",
-		"variables":
-		return true
-	}
-	return false
-}
-
 type projector struct {
 	source map[string]any
 	nodes  int
@@ -251,7 +122,7 @@ type operationContract struct {
 }
 
 func closedObject(properties map[string]any, required []string) map[string]any {
-	result := map[string]any{"type": "object", propertiesKeyword: properties, "additionalProperties": false}
+	result := map[string]any{"type": "object", propertiesKeyword: properties, additionalPropertiesKeyword: false}
 	if len(required) > 0 {
 		result["required"] = required
 	}
@@ -362,7 +233,7 @@ func projectOutput(
 		if err != nil {
 			return nil, err
 		}
-		content := object(response["content"])
+		content := object(response[contentKeyword])
 		if len(content) == 0 {
 			untyped = true
 			contract.responseJSON[status] = false
@@ -437,7 +308,8 @@ func (p *projector) parameter(raw map[string]any) (parameter, map[string]any, er
 	if location != locationPath && location != locationQuery {
 		return parameter{}, nil, unsupported("parameter location " + location)
 	}
-	if name == "" || raw["content"] != nil || boolValue(raw["allowReserved"]) || boolValue(raw["allowEmptyValue"]) {
+	if name == "" || raw[contentKeyword] != nil || boolValue(raw["allowReserved"]) ||
+		boolValue(raw["allowEmptyValue"]) {
 		return parameter{}, nil, unsupported("parameter content/allowReserved/allowEmptyValue")
 	}
 	style := stringValue(raw["style"])
@@ -538,7 +410,7 @@ func (p *projector) keyword(key string, value any, depth int) (any, bool, error)
 	case "items", "not":
 		child, err := p.schema(value, depth+1)
 		return child, true, err
-	case "additionalProperties":
+	case additionalPropertiesKeyword:
 		if flag, ok := value.(bool); ok {
 			return flag, true, nil
 		}
@@ -578,7 +450,7 @@ func (p *projector) bodySchema(body any, method string) (map[string]any, bool, e
 	if err != nil {
 		return nil, false, err
 	}
-	content := object(raw["content"])
+	content := object(raw[contentKeyword])
 	if len(content) != 1 || content["application/json"] == nil {
 		return nil, false, unsupported("request body must declare only application/json")
 	}

@@ -28,4 +28,6 @@ with explicit allOf for composition. Non-JSON documents (including YAML),
 3.1 and 3.2.1 documents, external references and cyclic schema projections
 fail with UnsupportedError and no catalog. Component cycles are rejected
 even outside selected operations. Literal data in defaults, enum values and
-examples is never followed as a reference. See [the dialect decision](dialect.md).
+examples is never followed as a reference. The same applies to Link
+parameters and requestBody and to extension payloads in Paths and Responses.
+Property and component names that start with x- still identify real entries. See [the dialect decision](dialect.md).

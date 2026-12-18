@@ -101,16 +101,38 @@ func TestReferenceUnusedComponents(t *testing.T) {
 	// Arrange.
 	const paths = `{"/a":{"get":{"responses":{"204":{"description":"ok"}}}}}`
 	for name, components := range map[string]string{
-		"self":     `{"schemas":{"Extra":{"type":"object","properties":{"inner":{"$ref":"#/components/schemas/Extra"}}}}}`,
-		"mutual":   `{"schemas":{"A":{"type":"array","items":{"$ref":"#/components/schemas/B"}},"B":{"allOf":[{"$ref":"#/components/schemas/A"}]}}}`,
-		"named":    `{"schemas":{"example":{"type":"object","properties":{"default":{"$ref":"#/components/schemas/example","description":"ignored"}}}}}`,
-		"response": `{"responses":{"default":{"$ref":"#/components/responses/default"}}}`,
+		"extension-like names": `{"schemas":{"x-example":{"type":"object","properties":{"x-field":{"$ref":"#/components/schemas/x-example"}}}}}`,
+		"self":                 `{"schemas":{"Extra":{"type":"object","properties":{"inner":{"$ref":"#/components/schemas/Extra"}}}}}`,
+		"mutual":               `{"schemas":{"A":{"type":"array","items":{"$ref":"#/components/schemas/B"}},"B":{"allOf":[{"$ref":"#/components/schemas/A"}]}}}`,
+		"named":                `{"schemas":{"example":{"type":"object","properties":{"default":{"$ref":"#/components/schemas/example","description":"ignored"}}}}}`,
+		"response":             `{"responses":{"default":{"$ref":"#/components/responses/default"}}}`,
 	} {
 		t.Run(name, func(t *testing.T) {
 			// Act.
 			tools, err := discoverFixture(t, fixtureSpec(paths, components), nil)
 			// Assert.
 			if _, ok := errors.AsType[*UnsupportedError](err); !ok || len(tools) != 0 {
+				t.Fatalf("tools=%d err=%v", len(tools), err)
+			}
+		})
+	}
+}
+
+func TestReferenceMetadata(t *testing.T) {
+	// Arrange.
+	const data = `{"$ref":"#/components/schemas/Price","currency":"USD"}`
+	const paths = `{"/a":{"get":{"operationId":"ping","responses":{"204":{"description":"ok"}}}}}`
+	for name, spec := range map[string]string{
+		"paths extension":     fixtureSpec(`{"x-extra":`+data+","+paths[1:], "{}"),
+		"responses extension": fixtureSpec(strings.Replace(paths, `"204":`, `"x-extra":`+data+`,"204":`, 1), "{}"),
+		"link body":           fixtureSpec(paths, `{"links":{"next":{"operationId":"ping","requestBody":`+data+`}}}`),
+		"link parameters":     fixtureSpec(paths, `{"links":{"next":{"operationId":"ping","parameters":{"id":{"$ref":"literal"}}}}}`),
+	} {
+		t.Run(name, func(t *testing.T) {
+			// Act.
+			tools, err := discoverFixture(t, spec, nil)
+			// Assert.
+			if err != nil || len(tools) != 1 {
 				t.Fatalf("tools=%d err=%v", len(tools), err)
 			}
 		})
