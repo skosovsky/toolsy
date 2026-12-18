@@ -235,7 +235,12 @@ func mapStreamOutcome(ctx context.Context, taskID string, lastStep *Step, err er
 		)
 	}
 	if textprocessor.IsReadLimitExceeded(err) {
-		mapped := toolsy.MapReadLimitErrorFor(err, maxBytes, "SSE step stream", "")
+		subject := "SSE step stream"
+		if textprocessor.ReadLimitSubject(err) == "SSE event" {
+			subject = "SSE event"
+			maxBytes = textprocessor.ReadLimitMaxBytes(err)
+		}
+		mapped := toolsy.MapReadLimitErrorFor(err, maxBytes, subject, "")
 		return errors.Join(mapped, err)
 	}
 	return fmt.Errorf("agents: stream error: %w", err)

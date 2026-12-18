@@ -377,3 +377,34 @@ func TestStreamOutcomeDeadlineOverReadLimit(t *testing.T) {
 		require.False(t, te.Retryable)
 	}
 }
+
+func TestAsToolEventLimitDiagnostic(t *testing.T) {
+	// Arrange. An incomplete next line overflows the event but fits the stream.
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodPost {
+			_, _ = w.Write([]byte(`{"task_id":"t","artifacts":[]}`))
+			return
+		}
+		_, _ = w.Write([]byte(":abcde\n:1"))
+	}))
+	defer srv.Close()
+	policy := testPolicy()
+	policy.MaxEventBytes = 8
+	client := mustClient(t, srv.URL, WithAllowPrivateIPs(true), WithMaxSSEStreamBytes(128), WithStreamPolicy(policy))
+	tool, err := AsTool("delegate", "delegate", []byte(`{"type":"object"}`), client)
+	require.NoError(t, err)
+	// Act.
+	err = tool.Execute(
+		t.Context(),
+		toolsy.NewRunEnv(nil),
+		toolsy.ToolInput{ArgsJSON: []byte("{}")},
+		func(toolsy.Chunk) error { t.Error("unexpected output"); return nil },
+	)
+	// Assert.
+	te, ok := toolsy.AsToolError(err)
+	require.True(t, ok)
+	require.Equal(t, toolsy.CodeValidationFailed, te.Code)
+	require.Equal(t, "SSE event exceeds 8 byte limit", te.Reason)
+	require.Equal(t, 8, textprocessor.ReadLimitMaxBytes(err))
+	require.Equal(t, "SSE event", textprocessor.ReadLimitSubject(err))
+}

@@ -82,6 +82,12 @@ func NewClient(baseURL string, opts ...func(*ClientOptions)) (*Client, error) {
 			AllowPrivateIPs: o.allowPrivateIPs,
 		},
 		func(next *http.Request, via []*http.Request) error {
+			// net/http may otherwise read the intermediate body after the
+			// redirect check, even on rejection. The peer need not send EOF.
+			if next != nil && next.Response != nil && next.Response.Body != nil {
+				_ = next.Response.Body.Close()
+				next.Response.Body = http.NoBody
+			}
 			if err := redirect(next, via); err != nil {
 				return err
 			}
@@ -222,7 +228,9 @@ func DefaultStreamPolicy() StreamPolicy {
 	}
 }
 
-// WithStreamPolicy replaces all read limits. Timeout/event size must be positive;
+// WithStreamPolicy sets reconnects, backoff, timeout and the per-event limit.
+// WithMaxSSEStreamBytes sets the independent cumulative stream limit.
+// Timeout and event size must be positive,
 // reconnect count and backoff must be nonnegative. Invalid policy fails before dispatch.
 func WithStreamPolicy(policy StreamPolicy) func(*ClientOptions) {
 	return func(o *ClientOptions) { o.streamPolicy = policy }

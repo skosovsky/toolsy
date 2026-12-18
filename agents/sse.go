@@ -261,7 +261,7 @@ func parseSSEStepsWithState(
 	return lastID, done, yieldedAny, classifySSEScanError(ctx, scanErr, maxStreamBytes)
 }
 
-func classifySSEScanError(ctx context.Context, scanErr error, maxStreamBytes int) error {
+func classifySSEScanError(ctx context.Context, scanErr error, eventCap int) error {
 	if scanErr == nil {
 		return nil
 	}
@@ -272,11 +272,16 @@ func classifySSEScanError(ctx context.Context, scanErr error, maxStreamBytes int
 		return scanErr
 	}
 	if textprocessor.IsReadLimitExceeded(scanErr) {
-		return fmt.Errorf(
-			"agents: stream exceeds %d byte limit: %w",
-			maxStreamBytes,
-			scanErr,
-		)
+		if limit := textprocessor.ReadLimitMaxBytes(scanErr); limit > 0 {
+			return fmt.Errorf(
+				"agents: %s exceeds %d byte limit: %w",
+				textprocessor.ReadLimitSubject(scanErr),
+				limit,
+				scanErr,
+			)
+		}
+		// Some readers return a bare sentinel without the stream cap.
+		return fmt.Errorf("agents: stream read limited (event cap %d bytes): %w", eventCap, scanErr)
 	}
 	return fmt.Errorf("agents: read stream: %w", scanErr)
 }

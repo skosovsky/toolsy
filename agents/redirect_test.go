@@ -103,6 +103,8 @@ func TestPublicStreamRedirectOrigin(t *testing.T) {
 					location = "/target"
 				}
 				http.Redirect(w, r, location, http.StatusTemporaryRedirect)
+				_ = http.NewResponseController(w).Flush()
+				<-r.Context().Done()
 			}))
 			t.Cleanup(source.Close)
 			policy := testPolicy()
