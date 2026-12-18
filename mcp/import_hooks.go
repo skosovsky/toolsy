@@ -99,6 +99,7 @@ func composeCallback[P sdk.Params](
 
 const defaultSnapshotBytes = 8 << 20
 const toolCallMethod = "tools/call"
+const toolListMethod = "tools/list"
 
 func (c *ImportConfig) defaults() error {
 	if c.MaxPages == 0 {
@@ -140,7 +141,7 @@ func (h *ClientHooks) Install(client *sdk.Client) error {
 			if method == "server/discover" || method == "initialize" {
 				h.observe(req)
 			}
-			result, err := next(ctx, method, req)
+			result, err := sendOnce(ctx, method, req, next)
 			if method == toolCallMethod {
 				h.retireRequest(req)
 			}

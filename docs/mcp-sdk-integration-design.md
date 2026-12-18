@@ -126,3 +126,41 @@ The user expanded the goal to PKG-01–PKG-08. [Auth composition contract](mcp-s
 | PKG-06 | TestSDKJSONRPCErrorCodeDataCauseAndSafeFormatting preserves inbound SDK code/data/cause; TestSDKExportHostProtocolErrorProjection sends host-approved outbound code/data over authenticated HTTP; public SDK-only wrapped Data loss characterized |
 | PKG-07 | TestSDKSTDIOImportAndExport and independent import/export examples; host/process trust owns STDIO credentials and lifecycle |
 | PKG-08 | Pinned release/SDK-only reproductions and limitation/upgrade tables in mcp/README.md; no fork, private hooks or replacement decoder |
+
+## Imported result contract
+
+The adapter checks the negotiated SDK protocol before projecting tools/call
+and resources/read. Only the top-level SDK result selects the outcome.
+Fields named resultType, status or taskId inside business data are ordinary data.
+
+| SDK-visible result | Negotiation and decision |
+| --- | --- |
+| Ordinary result without resultType | Only on SDK legacy revisions through 2025-11-25, without continuation fields. Validate the declared output schema before success. |
+| `complete` | On 2026-07-28, without inputRequests or requestState. Apply the same output validation. Missing required structured output fails. |
+| `input_required` | On 2026-07-28 with an input request map (even empty) or nonempty request state. No content blocks, structured value or tool error. Return an owned NeedsInputError. |
+| Tool `isError` | Only on a negotiated terminal variant. Deliver CodeRemoteExecution without successful output or automatic retry. |
+| SDK or protocol failure | BridgeError with the original cause. No success. |
+| `task`, unknown type, inconsistent round fields or wrong revision | BridgeError wrapping ErrUnsupported before projection, successful delivery, caching or completion. |
+
+A host must use ComposeClient with its returned options unchanged, install hooks
+before connecting and avoid middleware that retries calls or hides failures.
+Only the host may continue with WithRound after reauthorization. Never infer
+permission or absence of an effect from a continuation or failure. An uncertain
+claimed action requires reconciliation. Preserve accepted progress separately.
+
+The pinned SDK exposes NeedsInput but no discriminator accessor. Its public
+JSON serialization preserves nonempty resultType while dropping taskId.
+Inspect that serialization at the sending middleware (before SDK resource
+caching) and at the adapter boundary, including SDK cache hits. No transport
+decoder is installed. The contract concerns SDK-visible values. Empty and
+null discriminators collapse to absence, empty requestState to no state,
+and unknown extension fields can disappear. A missing discriminator therefore
+cannot certify a current response. On legacy sessions the SDK cannot distinguish
+a malformed empty tag from the ordinary untagged variant. Do not infer support
+for a task extension from any other field.
+
+During an imported tools/call the SDK's implicit tools/list refresh on
+CodeHeaderMismatch is stopped before it can retry the call. The host gets
+the original protocol error and owns explicit rediscovery and reconciliation.
+Direct host SDK requests outside an import attempt are unaffected. Start a
+new result-cache partition at upgrade to exclude pre-validation entries.

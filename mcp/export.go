@@ -86,7 +86,7 @@ func Export(view *toolsy.RegistryView, config ExportConfig) (*sdk.Server, error)
 	// Authenticate discovery and direct invocation against the same host scope.
 	server.AddReceivingMiddleware(func(next sdk.MethodHandler) sdk.MethodHandler {
 		return func(ctx context.Context, method string, req sdk.Request) (sdk.Result, error) {
-			if method != "tools/list" && method != toolCallMethod {
+			if method != toolListMethod && method != toolCallMethod {
 				return next(ctx, method, req)
 			}
 			if _, err := config.Resolve(ctx, req); err != nil {

@@ -203,7 +203,7 @@ func (i *Importer) Discover(ctx context.Context) (ToolSnapshot, error) {
 	if err != nil {
 		return ToolSnapshot{}, &BridgeError{Kind: "snapshot", Cause: err}
 	}
-	domain, _ := json.Marshal([]any{"toolsy/mcp/sdk-snapshot/v1", i.identity, start + 1, "tools/list"})
+	domain, _ := json.Marshal([]any{"toolsy/mcp/sdk-snapshot/v1", i.identity, start + 1, toolListMethod})
 	digest := sha256.Sum256(append(domain, raw...))
 	i.mu.Lock()
 	if i.closed || i.generation != start {
@@ -421,19 +421,19 @@ func (i *Importer) ResourceTool() (toolsy.Tool, error) {
 			if staleErr := i.check(generation); staleErr != nil {
 				return staleErr
 			}
-			result, readErr := i.session.ReadResource(ctx, request)
+			result, readErr := i.session.ReadResource(singleAttempt(ctx, resourceReadMethod), request)
 			if readErr != nil {
 				return &BridgeError{Kind: "resource", Cause: readErr}
 			}
-			if result == nil {
-				return ErrUnsupported
+			if resultErr := checkResult(i.session, resourceReadMethod, result); resultErr != nil {
+				return resultErr
 			}
 			owned, copyErr := cloneSDK(result)
 			if copyErr != nil {
 				return copyErr
 			}
 			if owned.NeedsInput() {
-				return &NeedsInputError{Method: "resources/read", Result: owned}
+				return &NeedsInputError{Method: resourceReadMethod, Result: owned}
 			}
 			raw, encodeErr := json.Marshal(owned)
 			if encodeErr != nil {

@@ -148,7 +148,7 @@ func (i *Importer) callAdmitted(
 			terminal <- callResult{result: nil, err: staleErr}
 			return
 		}
-		result, err := i.session.CallTool(ctx, params)
+		result, err := i.session.CallTool(singleAttempt(ctx, toolCallMethod), params)
 		// Install middleware retires before returning to this producer. Also
 		// retire here defensively if a host middleware short-circuited the SDK.
 		i.retire(token)
@@ -186,19 +186,19 @@ func (i *Importer) callAdmitted(
 						return err
 					}
 				default:
-					return finishImported(outcome, hasSchema, yield)
+					return i.finishImported(outcome, hasSchema, yield)
 				}
 			}
 		}
 	}
 }
 
-func finishImported(outcome callResult, hasSchema bool, yield func(toolsy.Chunk) error) error {
+func (i *Importer) finishImported(outcome callResult, hasSchema bool, yield func(toolsy.Chunk) error) error {
 	if outcome.err != nil {
 		return &BridgeError{Kind: "SDK call", Cause: outcome.err}
 	}
-	if outcome.result == nil {
-		return &BridgeError{Kind: "nil result", Cause: ErrUnsupported}
+	if err := checkResult(i.session, toolCallMethod, outcome.result); err != nil {
+		return err
 	}
 	result, err := cloneSDK(outcome.result)
 	if err != nil {
@@ -208,9 +208,6 @@ func finishImported(outcome callResult, hasSchema bool, yield func(toolsy.Chunk)
 		return &NeedsInputError{Method: toolCallMethod, Result: result}
 	}
 	var raw []byte
-	// v1.8.0 null and missing both become nil. Exact numbers have already been
-	// rounded in StructuredContent/_meta; no adapter can recover their tokens.
-	// https://github.com/modelcontextprotocol/go-sdk/pull/1239 (post-v1.8.0)
 	if hasSchema && result.StructuredContent == nil && !result.IsError {
 		return toolsy.NewInternalError(
 			&toolsy.ResultContractError{ //nolint:exhaustruct_v5 // Optional payload fields and zero-value synchronization are deliberate.
