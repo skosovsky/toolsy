@@ -1,0 +1,39 @@
+package mcp
+
+import (
+	"github.com/stretchr/testify/require"
+	"testing"
+)
+
+func TestLabReduction(t *testing.T) {
+	// Arrange. Already authorized rows from TestExtractCSV_Success.
+	input := []invoiceRow{{"data.csv", 1, 2}, {"data.csv", 3, 4}}
+	for _, bad := range [][]invoiceRow{input[:1], {input[0], input[0]}, {{"other.csv", 1, 2}, input[1]}} {
+		// Act.
+		result, err := reduceRows(bad)
+		// Assert.
+		require.Error(t, err)
+		require.Empty(t, result)
+	}
+	compareRows(t, input)
+}
+
+func TestLabTarget(t *testing.T) {
+	// Arrange. No file content or HTTP transport is available to this mock.
+	original := transfer{"local://approved/slot", "alice", "report", "digest-A", 1}
+	for _, change := range []func(*transfer){
+		func(v *transfer) { v.target = "local://other/slot" },
+		func(v *transfer) { v.owner = "other" },
+		func(v *transfer) { v.operation = "other" },
+		func(v *transfer) { v.digest = "other" },
+		func(v *transfer) { v.revision++ },
+	} {
+		candidate := original
+		change(&candidate)
+		// Act and assert. Neither a changed proposal nor changed live rights pass.
+		require.False(t, mayStage(original, candidate, original, true))
+		require.False(t, mayStage(original, original, candidate, true))
+	}
+	require.False(t, mayStage(original, original, original, false))
+	require.True(t, mayStage(original, original, original, true))
+}

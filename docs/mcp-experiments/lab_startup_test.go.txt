@@ -1,0 +1,150 @@
+package mcp
+
+import (
+	"context"
+	"encoding/json"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"runtime"
+	"strconv"
+	"testing"
+	"time"
+
+	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
+	"github.com/skosovsky/toolsy"
+	"github.com/stretchr/testify/require"
+)
+
+func TestLabStartup(t *testing.T) {
+	for _, n := range []int{1000, 2000} {
+		t.Run(strconv.Itoa(n), func(t *testing.T) {
+			// Arrange.
+			pages := labPages(t, n/100, n, 0, true)
+			t.Run("phases", func(t *testing.T) { labPhases(t, pages) })
+			for i := range 3 {
+				t.Run("sdk"+strconv.Itoa(i), func(t *testing.T) {
+					// Act. Include setup, SDK connection, snapshot, registry and first result.
+					start := time.Now()
+					h := labConnect(t, pages)
+					snap, err := h.imp.Discover(t.Context())
+					if n == 2000 {
+						elapsed := time.Since(start)
+						require.ErrorIs(t, err, ErrAdmission)
+						require.Equal(t, ToolSnapshot{}, snap)
+						require.Zero(t, h.calls.Load())
+						t.Logf("refused after %v pages=%d bytes=%d", elapsed, h.pages.Load(), h.bytes.Load())
+						return
+					}
+					require.NoError(t, err)
+					allowed := true
+					policy := toolsy.PolicyFunc(func(context.Context, toolsy.PolicyRequest) toolsy.Decision {
+						if !allowed {
+							return toolsy.DenyDecision("revoked")
+						}
+						return toolsy.AllowDecision()
+					})
+					reg, err := toolsy.NewRegistryBuilder(toolsy.WithPolicy("grant", policy)).Add(snap.Tools...).Build()
+					require.NoError(t, err)
+					results := 0
+					run := func(id string) error {
+						return reg.Execute(t.Context(), toolsy.ToolCall{ToolName: "list_0000", Input: toolsy.ToolInput{CallID: id, ArgsJSON: []byte("{}")}}, func(c toolsy.Chunk) error {
+							if c.Event == toolsy.EventResult && !c.IsError {
+								results++
+							}
+							return nil
+						})
+					}
+					err = run("first")
+					elapsed := time.Since(start)
+					// Assert. A retained registry cannot bypass the next grant decision.
+					require.NoError(t, err)
+					require.Equal(t, 1, results)
+					require.EqualValues(t, 1, h.calls.Load())
+					allowed = false
+					require.Error(t, run("next"))
+					require.EqualValues(t, 1, h.calls.Load())
+					t.Logf("first=%v sdk pages=%d bytes=%d calls=%d", elapsed, h.pages.Load(), h.bytes.Load(), h.calls.Load())
+				})
+			}
+		})
+	}
+}
+
+func labPhases(t *testing.T, pages []*sdk.ListToolsResult) {
+	t.Helper()
+	// Arrange. Read complete SDK pages without publishing a catalog.
+	h := labConnect(t, pages)
+	var raw [][]byte
+	cursor := ""
+	for range pages {
+		page, err := h.imp.session.ListTools(t.Context(), &sdk.ListToolsParams{Cursor: cursor})
+		require.NoError(t, err)
+		b, err := json.Marshal(page)
+		require.NoError(t, err)
+		raw = append(raw, b)
+		cursor = page.NextCursor
+	}
+	require.Empty(t, cursor)
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		i, e := strconv.Atoi(r.URL.Path[1:])
+		if e != nil || i < 0 || i >= len(raw) {
+			http.NotFound(w, r)
+			return
+		}
+		_, _ = w.Write(raw[i])
+	}))
+	defer server.Close()
+	// Act. Transfer without parsing, parse without transfer, build without either.
+	var size int64
+	start := time.Now()
+	for i := range raw {
+		response, e := server.Client().Get(server.URL + "/" + strconv.Itoa(i))
+		require.NoError(t, e)
+		n, e := io.Copy(io.Discard, response.Body)
+		require.NoError(t, response.Body.Close())
+		require.NoError(t, e)
+		size += n
+	}
+	network := time.Since(start)
+	var tools []*sdk.Tool
+	start = time.Now()
+	for _, b := range raw {
+		var p sdk.ListToolsResult
+		require.NoError(t, json.Unmarshal(b, &p))
+		tools = append(tools, p.Tools...)
+	}
+	parse := time.Since(start)
+	// Assert the total even when it would exceed the import budget.
+	require.Equal(t, h.bytes.Load(), size)
+	require.Len(t, tools, len(pages)*100)
+	t.Logf("complete SDK bytes=%d loopback=%v parse=%v", size, network, parse)
+	if size > 8<<20 {
+		return
+	}
+	routes, err := h.imp.routes(tools)
+	require.NoError(t, err)
+	digest, err := h.imp.routeDigest(1, toolListMethod, tools, routes)
+	require.NoError(t, err)
+	var before, after, live runtime.MemStats
+	runtime.GC()
+	runtime.ReadMemStats(&before)
+	start = time.Now()
+	proxies := make([]toolsy.Tool, 0, len(tools))
+	for _, d := range tools {
+		p, e := h.imp.proxy(t.Context(), d, 1, routes[d.Name], digest)
+		if e != nil {
+			t.Fatal(e)
+		}
+		proxies = append(proxies, p)
+	}
+	build := time.Since(start)
+	runtime.ReadMemStats(&after)
+	runtime.GC()
+	runtime.ReadMemStats(&live)
+	runtime.KeepAlive(proxies)
+	runtime.KeepAlive(tools)
+	runtime.KeepAlive(routes)
+	require.Len(t, proxies, len(tools))
+	t.Logf("proxy=%v alloc=%d retained_delta=%d", build, after.TotalAlloc-before.TotalAlloc, int64(live.HeapAlloc)-int64(before.HeapAlloc))
+}

@@ -1,0 +1,104 @@
+package mcp
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"sync/atomic"
+	"testing"
+
+	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
+	"github.com/stretchr/testify/require"
+
+	"github.com/skosovsky/toolsy"
+)
+
+func TestLabLimits(t *testing.T) {
+	for _, tc := range []struct {
+		name               string
+		pages, tools, size int
+		want               error
+	}{
+		{"byte overflow", 4, 4, (8 << 20) + 1, ErrAdmission},
+		{"page overflow", 129, 129, 0, ErrAdmission},
+		{"count overflow", 11, 10001, 0, ErrAdmission},
+		{"duplicate", 2, 2, 0, ErrUnsupported},
+		{"loop", 2, 2, 0, ErrAdmission},
+		{"bytes", 4, 4, 8 << 20, nil},
+		{"pages", 128, 128, 0, nil},
+		{"count", 10, 10000, 0, nil},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			// Arrange. Set no overrides on the importer's default limits.
+			pages := labPages(t, tc.pages, tc.tools, tc.size, false)
+			if tc.name == "duplicate" {
+				pages[1].Tools[0].Name = pages[0].Tools[0].Name
+			}
+			if tc.name == "loop" {
+				pages[1].NextCursor = pages[0].NextCursor
+			}
+			h := labConnect(t, pages)
+			// Act.
+			snapshot, err := h.imp.Discover(t.Context())
+			// Assert.
+			t.Logf("sdk pages=%d bytes=%d published=%d", h.pages.Load(), h.bytes.Load(), len(snapshot.Tools))
+			if tc.size > 0 {
+				require.EqualValues(t, tc.size, h.bytes.Load())
+			}
+			if tc.want != nil {
+				require.ErrorIs(t, err, tc.want)
+				require.Equal(t, ToolSnapshot{}, snapshot)
+				generation, checkErr := h.imp.current()
+				require.NoError(t, checkErr)
+				require.Zero(t, generation)
+				return
+			}
+			require.NoError(t, err)
+			require.Len(t, snapshot.Tools, tc.tools)
+			require.EqualValues(t, tc.pages, h.pages.Load())
+		})
+	}
+}
+
+func TestLabFiles(t *testing.T) {
+	// Arrange. Keep one HTTP host and one logical tool across revocation.
+	var calls, checks atomic.Int32
+	var allowed atomic.Bool
+	allowed.Store(true)
+	resolve := func(context.Context, sdk.Request) (toolsy.CallContext, error) {
+		checks.Add(1)
+		if !allowed.Load() {
+			return toolsy.CallContext{}, errors.New("denied")
+		}
+		return toolsy.NewCallContext("user", "tenant"), nil
+	}
+	var schema map[string]any
+	require.NoError(t, json.Unmarshal(filesTestSchema(t), &schema))
+	items := schema["properties"].(map[string]any)["items"].(map[string]any)["items"].(map[string]any)["oneOf"].([]any)
+	file := items[0].(map[string]any)["properties"].(map[string]any)
+	file["mimeType"].(map[string]any)["enum"] = []string{"text/plain"}
+	raw, err := json.Marshal(schema)
+	require.NoError(t, err)
+	host := newFilesTestHost(t, 6, 4096, &calls, filesTestAuthority{schema: raw, resolve: resolve})
+	good := filesTestParams(t, testFile("a", "1234"), testFile("b", "56"))
+	// Act. Never advertise Files on the direct calls.
+	_, ok := sendFilesRPC(t, host, "tools/call", good, false)
+	before := checks.Load()
+	require.Positive(t, before)
+	allowed.Store(false)
+	_, denied := sendFilesRPC(t, host, "tools/call", good, false)
+	// Assert.
+	require.Contains(t, ok, "31323334")
+	require.Contains(t, denied, "export authority")
+	require.EqualValues(t, 1, calls.Load())
+	require.Greater(t, checks.Load(), before)
+	allowed.Store(true)
+	bad := testFile("a", "1234")
+	bad["mimeType"] = "image/png"
+	for _, p := range []string{filesTestParams(t, bad), filesTestParams(t, testFile("a", "12345")), filesTestParams(t, testFile("a", "1234"), testFile("b", "567"))} {
+		_, body := sendFilesRPC(t, host, "tools/call", p, false)
+		require.NotContains(t, body, "31323334")
+		require.EqualValues(t, 1, calls.Load())
+	}
+	t.Logf("inline calls=%d authority checks=%d", calls.Load(), checks.Load())
+}

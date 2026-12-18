@@ -1,0 +1,81 @@
+package mcp
+
+import (
+	"encoding/json"
+	"errors"
+	"github.com/stretchr/testify/require"
+	"math"
+	"testing"
+	"time"
+)
+
+type transfer struct {
+	target, owner, operation, digest string
+	revision                         int
+}
+
+func mayStage(expected, candidate, current transfer, allowed bool) bool {
+	return allowed && expected.target != "" && expected.owner != "" && expected.operation != "" && expected.digest != "" && expected.revision > 0 && candidate == expected && current == expected
+}
+
+type invoiceRow struct {
+	Source     string
+	ID, Amount int
+}
+type report struct {
+	IDs [2]int
+	Sum int
+}
+
+func reduceRows(rows []invoiceRow) (report, error) {
+	invalid := errors.New("invalid selection")
+	if len(rows) != 2 {
+		return report{}, invalid
+	}
+	var result report
+	for i, r := range rows {
+		if r.Source != "data.csv" || r.ID != 1+i*2 || r.Amount < 0 || r.Amount > math.MaxInt-result.Sum {
+			return report{}, invalid
+		}
+		result.IDs[i] = r.ID
+		result.Sum += r.Amount
+	}
+	return result, nil
+}
+
+func compareRows(t *testing.T, rows []invoiceRow) {
+	t.Helper()
+	const n = 10000
+	for _, mode := range []string{"individual", "reduced"} {
+		var data []byte
+		var err error
+		start := time.Now()
+		for range n {
+			r, e := reduceRows(rows)
+			if e != nil {
+				t.Fatal(e)
+			}
+			if mode == "individual" {
+				data, err = json.Marshal(rows)
+			} else {
+				data, err = json.Marshal(r)
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+		}
+		elapsed := time.Since(start)
+		var got report
+		if mode == "individual" {
+			var decoded []invoiceRow
+			require.NoError(t, json.Unmarshal(data, &decoded))
+			require.Equal(t, rows, decoded)
+			got, err = reduceRows(decoded)
+			require.NoError(t, err)
+		} else {
+			require.NoError(t, json.Unmarshal(data, &got))
+		}
+		require.Equal(t, report{[2]int{1, 3}, 6}, got)
+		t.Logf("%s bytes=%d mean=%v ids=%v sum=%d", mode, len(data), elapsed/n, got.IDs, got.Sum)
+	}
+}

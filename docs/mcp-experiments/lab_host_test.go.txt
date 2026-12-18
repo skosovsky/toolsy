@@ -1,0 +1,126 @@
+package mcp
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"strconv"
+	"strings"
+	"sync/atomic"
+	"testing"
+
+	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
+	"github.com/stretchr/testify/require"
+)
+
+func labPages(t *testing.T, n, total, size int, paired bool) []*sdk.ListToolsResult {
+	t.Helper()
+	var input any = json.RawMessage(`{"type":"object"}`)
+	var output any
+	if paired {
+		read := func(kind string) json.RawMessage {
+			b, err := os.ReadFile("../testdata/performance/zalo_list_groups." + kind + ".json")
+			require.NoError(t, err)
+			return b
+		}
+		input, output = read("input"), read("output")
+	}
+	pages := make([]*sdk.ListToolsResult, n)
+	remaining := size
+	for i := range pages {
+		p := &sdk.ListToolsResult{}
+		if i+1 < n {
+			p.NextCursor = strconv.Itoa(i + 1)
+		}
+		for j := i * total / n; j < (i+1)*total/n; j++ {
+			p.Tools = append(p.Tools, &sdk.Tool{Name: fmt.Sprintf("list_%04d", j), InputSchema: input, OutputSchema: output})
+		}
+		if size > 0 {
+			p.Tools[0].Description = "x"
+
+		}
+		pages[i] = p
+	}
+	if size > 0 {
+		// Calibrate with a fresh SDK session including protocol metadata.
+		h := labConnect(t, pages)
+		for i := range pages {
+			cursor := ""
+			if i > 0 {
+				cursor = strconv.Itoa(i)
+			}
+			_, err := h.imp.session.ListTools(t.Context(), &sdk.ListToolsParams{Cursor: cursor})
+			require.NoError(t, err)
+		}
+		remaining = size - int(h.bytes.Load())
+		require.GreaterOrEqual(t, remaining, 0)
+		for i, p := range pages {
+			extra := remaining / (n - i)
+			p.Tools[0].Description += strings.Repeat("x", extra)
+			remaining -= extra
+		}
+	}
+	return pages
+}
+
+type labHost struct {
+	imp                 *Importer
+	pages, bytes, calls atomic.Int64
+}
+
+func labConnect(t *testing.T, pages []*sdk.ListToolsResult) *labHost {
+	t.Helper()
+	h := new(labHost)
+	s := sdk.NewServer(&sdk.Implementation{Name: "fixture", Version: "1"}, nil)
+	s.AddTool(pages[0].Tools[0], func(context.Context, *sdk.CallToolRequest) (*sdk.CallToolResult, error) {
+		h.calls.Add(1)
+		return &sdk.CallToolResult{StructuredContent: map[string]any{"groups": []any{}, "has_more": false, "next_cursor": nil, "empty_reason": "no_groups", "catalog_updated_at": nil, "stale": false}}, nil
+	})
+	s.AddReceivingMiddleware(func(next sdk.MethodHandler) sdk.MethodHandler {
+		return func(ctx context.Context, method string, req sdk.Request) (sdk.Result, error) {
+			if method != "tools/list" {
+				return next(ctx, method, req)
+			}
+			var index int
+			if p := req.(*sdk.ListToolsRequest).Params; p != nil && p.Cursor != "" {
+				i, err := strconv.Atoi(p.Cursor)
+				if err != nil || i < 0 || i >= len(pages) {
+					return nil, fmt.Errorf("invalid cursor")
+				}
+				index = i
+			}
+			page := *pages[index]
+			return &page, nil
+		}
+	})
+	host := httptest.NewServer(sdk.NewStreamableHTTPHandler(func(*http.Request) *sdk.Server { return s }, &sdk.StreamableHTTPOptions{Stateless: true, JSONResponse: true}))
+	t.Cleanup(host.Close)
+	hooks, options, err := ComposeClient(nil, importConfig())
+	require.NoError(t, err)
+	client := sdk.NewClient(&sdk.Implementation{Name: "lab", Version: "1"}, options)
+	require.NoError(t, hooks.Install(client))
+	client.AddSendingMiddleware(func(next sdk.MethodHandler) sdk.MethodHandler {
+		return func(ctx context.Context, method string, req sdk.Request) (sdk.Result, error) {
+			r, err := next(ctx, method, req)
+			if err == nil && method == "tools/list" {
+				b, e := json.Marshal(r)
+				if e != nil {
+					return nil, e
+				}
+				h.pages.Add(1)
+				h.bytes.Add(int64(len(b)))
+			}
+			return r, err
+		}
+	})
+	session, err := client.Connect(t.Context(), &sdk.StreamableClientTransport{Endpoint: host.URL, HTTPClient: host.Client()}, nil)
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = session.Close() })
+	h.imp, err = hooks.Bind(session, "lab/fixture")
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = h.imp.Close() })
+	return h
+}
