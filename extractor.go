@@ -5,8 +5,6 @@ import (
 	"encoding/json"
 	"maps"
 	"reflect"
-
-	"github.com/skosovsky/toolsy/internal/jsonschemax"
 )
 
 // Extractor provides JSON Schema generation and two-layer validation (schema + Validatable)
@@ -52,7 +50,7 @@ func (e *Extractor[T]) Schema() map[string]any {
 // are rejected before schema validation and typed decoding.
 func (e *Extractor[T]) ParseAndValidate(argsJSON []byte) (T, error) {
 	var zero T
-	v, err := jsonschemax.Decode(argsJSON)
+	v, err := decodeInputJSON(argsJSON)
 	if err != nil {
 		return zero, wrapJSONParseError(err)
 	}

@@ -12,6 +12,7 @@ import (
 	"go.opentelemetry.io/otel/trace"
 
 	"github.com/skosovsky/toolsy"
+	"github.com/skosovsky/toolsy/internal/admission"
 )
 
 const instrumentationName = "github.com/skosovsky/toolsy/ext/toolsyotel"
@@ -28,14 +29,17 @@ func WithTracing(opts ...Option) toolsy.Middleware {
 
 	return func(next toolsy.Tool) toolsy.Tool {
 		return &tracingTool{
-			next:   next,
-			tracer: tracer,
-			cfg:    cfg,
+			Transparent: admission.Transparent{},
+			next:        next,
+			tracer:      tracer,
+			cfg:         cfg,
 		}
 	}
 }
 
 type tracingTool struct {
+	admission.Transparent
+
 	next   toolsy.Tool
 	tracer trace.Tracer
 	cfg    config
@@ -62,7 +66,8 @@ func (t *tracingTool) AdmitInput(
 	call toolsy.CallContext,
 	input toolsy.ToolInput,
 ) (toolsy.ToolInput, error) {
-	return toolsy.AdmitInput(ctx, t.next, call, input)
+	// Start at this layer even for callers using the method directly.
+	return toolsy.AdmitInput(ctx, t, call, input)
 }
 
 var _ toolsy.ChainUnwrapper = (*tracingTool)(nil)

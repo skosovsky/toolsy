@@ -16,6 +16,11 @@ Snapshots preserve host-owned Go types rather than JSON-round-tripping typed val
 of the final action use `TypedToolSpec.Policy` or a prepared policy wrapper.
 Async execution snapshots the input, attachments and public context before
 calling the acceptance callback. A failed acceptance starts no background work.
+Argument keys and string values must contain valid UTF-8 and valid Unicode
+escapes. Reject isolated surrogates before binding, and check the final
+binder output again before admission or execution. An explicit U+FFFD and
+a correctly paired surrogate are valid. This rule also covers custom
+`ExecutePrepared` calls.
 The standard decoder retains the exact validated JSON after the last
 middleware. Missing keys, explicit null, zero, empty arrays and empty objects
 remain distinct, including nested fields tagged `omitempty`. Schema rules

@@ -4,8 +4,6 @@ import (
 	"context"
 	"fmt"
 	"sync/atomic"
-
-	"github.com/skosovsky/toolsy/internal/jsonschemax"
 )
 
 // PreparedCall is a defensive snapshot after argument binding and authorization.
@@ -65,7 +63,7 @@ func ExecutePrepared(
 		return normalizeExecutionInterrupt(err)
 	}
 	input = input.Clone()
-	if _, err := jsonschemax.Decode(input.ArgsJSON); err != nil {
+	if _, err := decodeInputJSON(input.ArgsJSON); err != nil {
 		return wrapJSONParseError(err)
 	}
 	// Custom tools supply only final JSON. Wrapper policies decode it into

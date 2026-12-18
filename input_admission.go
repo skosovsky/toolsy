@@ -3,6 +3,8 @@ package toolsy
 import (
 	"context"
 	"errors"
+
+	"github.com/skosovsky/toolsy/internal/admission"
 )
 
 // ErrInputAdmissionUnsupported identifies tools without a separate input boundary,
@@ -43,7 +45,8 @@ func AdmitInput(ctx context.Context, t Tool, call CallContext, in ToolInput) (To
 			return ToolInput{}, ErrInputAdmissionUnsupported
 		}
 		switch t.(type) {
-		case *middlewareTool,
+		case admission.Wrapper,
+			*middlewareTool,
 			*recoveryTool,
 			*budgetTool,
 			*truncationTool,

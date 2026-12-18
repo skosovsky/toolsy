@@ -1,4 +1,5 @@
 [
+  {"id":"raw-unicode-pair","mode":"raw","input":{"text":"\ud83d\ude0e"},"canonical":{"text":"\ud83d\ude0e"}},
   {"id":"raw-large-integer","mode":"raw","input":{"n":9007199254740993},"canonical":{"n":9007199254740993}},
   {"id":"raw-decimal-spelling","mode":"raw","input":{"n":1.0},"canonical":{"n":1.0}},
   {"id":"raw-explicit-null","mode":"raw","input":{"n":null},"canonical":{"n":null}},

@@ -104,7 +104,7 @@ If wrapping tools manually before `RegistryBuilder.Add`, implement
 chains. Tracing delegates input admission without a dispatch span. It forwards
 `SupportsPreparedExecution` only when the wrapped tool supports the prepared
 boundary. Tracing counts toward the same 64-layer admission limit as native
-wrappers. A protected registry rejects opaque tools even under tracing.
+wrappers, including when calling the admission method directly. A protected registry rejects opaque tools even under tracing.
 Prefer `Use(WithTracing(...)).Add(...)` for async tools.
 
 ## Conversation observability

@@ -162,7 +162,7 @@ func rawArgsValidatedExecute(
 	handler func(ctx context.Context, env *RunEnv, argsJSON []byte, yield func(Chunk) error) error,
 ) func(context.Context, *RunEnv, ToolInput, func(Chunk) error) error {
 	return func(ctx context.Context, env *RunEnv, input ToolInput, yield func(Chunk) error) error {
-		v, err := jsonschemax.Decode(input.ArgsJSON)
+		v, err := decodeInputJSON(input.ArgsJSON)
 		if err != nil {
 			return wrapJSONParseError(err)
 		}

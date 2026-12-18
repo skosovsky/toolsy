@@ -973,3 +973,65 @@ func TestFinalContainerCodec(t *testing.T) {
 	require.NoError(t, unchanged)
 	require.Error(t, changed)
 }
+
+func TestFinalUnicodeInput(t *testing.T) {
+	// Arrange.
+	type note struct {
+		Text string `json:"text"`
+	}
+	for _, tc := range []struct {
+		name, raw string
+		ok        bool
+	}{
+		{"bad-byte", "{\"text\":\"\xff\"}", false},
+		{"bad-key", "{\"\xfe\":1}", false},
+		{"high", `{"text":"\ud800"}`, false},
+		{"low", `{"text":"\udc00"}`, false},
+		{"pair", `{"text":"\ud83d\ude0e"}`, true},
+		{"literal", `{"text":"\\ud800"}`, true},
+		{"replacement", `{"text":"\ufffd"}`, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			raw := []byte(tc.raw)
+			var n note
+			require.NoError(t, json.Unmarshal(raw, &n))
+			calls := 0
+			tool, err := NewTypedTool(TypedToolSpec[NoSubject, NoScope, note, string, string]{
+				Name: "note",
+				ArgsBinder: func(context.Context, ArgsBindRequest) (ValidatedArgs[note], error) {
+					return ValidatedArgs[note]{Value: n, Raw: raw}, nil
+				},
+				Handler: func(context.Context, TypedCallContext[NoSubject, NoScope], *RunEnv, ValidatedArgs[note]) (ToolResult[string, string], error) {
+					calls++
+					return NewToolResult[string, string]("ok"), nil
+				},
+			})
+			require.NoError(t, err)
+			input := ToolInput{ArgsJSON: []byte("{}")}
+			yield := func(Chunk) error { return nil }
+			// Act.
+			_, admitErr := AdmitInput(t.Context(), tool, CallContext{}, input)
+			runErr := tool.Execute(t.Context(), nil, input, yield)
+			directErr := ExecutePrepared(
+				t.Context(),
+				nil,
+				tool.Manifest(),
+				ToolInput{ArgsJSON: raw},
+				func(ToolInput, func(Chunk) error) error { calls++; return nil },
+				yield,
+			)
+			// Assert.
+			if tc.ok {
+				require.NoError(t, admitErr)
+				require.NoError(t, runErr)
+				require.NoError(t, directErr)
+				require.Equal(t, 2, calls)
+				return
+			}
+			require.Error(t, admitErr)
+			require.Error(t, runErr)
+			require.Error(t, directErr)
+			require.Zero(t, calls)
+		})
+	}
+}

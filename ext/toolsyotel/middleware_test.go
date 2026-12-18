@@ -666,8 +666,13 @@ func TestTracingAdmissionLimit(t *testing.T) {
 	input := toolsy.ToolInput{ArgsJSON: []byte("{}")}
 	// Act.
 	_, limit := toolsy.AdmitInput(t.Context(), chain, toolsy.CallContext{}, input)
-	_, excess := toolsy.AdmitInput(t.Context(), traceTool(chain), toolsy.CallContext{}, input)
+	outer := traceTool(chain)
+	_, excess := toolsy.AdmitInput(t.Context(), outer, toolsy.CallContext{}, input)
+	direct, ok := outer.(toolsy.InputAdmitter)
+	require.True(t, ok)
+	_, methodErr := direct.AdmitInput(t.Context(), toolsy.CallContext{}, input)
 	// Assert.
 	require.NoError(t, limit)
 	require.ErrorIs(t, excess, toolsy.ErrInputAdmissionUnsupported)
+	require.ErrorIs(t, methodErr, toolsy.ErrInputAdmissionUnsupported)
 }
