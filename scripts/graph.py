@@ -1,5 +1,6 @@
 """Build dependency-first file-proxy artifacts, then compile an external consumer."""
 from graphlib import TopologicalSorter
+import io
 import json
 import os
 from pathlib import Path
@@ -39,7 +40,29 @@ def archive(base, path, version, proxy):
             out.write("LICENSE", prefix + "LICENSE")
 
 
+def verify_export(revision):
+    """Guard the worktree-based proxy against Git export filters and substitutions."""
+    git = ["git", "-c", "commit.gpgSign=false", "-c", "tag.gpgSign=false", "-c", "push.gpgSign=false",
+           "-c", "core.autocrlf=input", "-c", "core.eol=lf"]
+    tracked = subprocess.check_output([*git, "ls-tree", "-r", "-z", "--name-only", revision])
+    files = {os.fsdecode(name) for name in tracked.split(b"\0") if name}
+    data = subprocess.check_output([*git, "archive", "--format=zip", revision])
+    with ZipFile(io.BytesIO(data)) as exported:
+        names = {entry.filename for entry in exported.infolist() if not entry.is_dir()}
+        if files != names:
+            sys.exit("Git export changes the tracked file set")
+        for name in files:
+            path = Path(name)
+            if not path.is_symlink() and exported.read(name) != path.read_bytes():
+                sys.exit(f"Git export changes {name}")
+
+
 def check(state, version, mode, temp):
+    if mode in ("preflight", "verify"):
+        revision = (state / ("source" if mode == "preflight" else "candidate")).read_text().strip()
+        verify_export(revision)
+        if mode == "preflight":
+            return
     proxy = temp / "proxy"
     dirs = [Path(d) for d in (state / "modules").read_text().splitlines()]
     paths = (state / "module-paths").read_text().splitlines()

@@ -79,6 +79,7 @@ func TestFuzzSelectsIndividualGoTargets(t *testing.T) {
 	write(t, tool, []byte(`#!/bin/sh
 case "$1" in
 list) echo example.invalid/fuzz ;;
+run) printf 'example.invalid/fuzz FuzzOne true\nexample.invalid/fuzz FuzzТекст true\n' ;;
 test) case " $* " in
 *' -list='*) printf 'FuzzOne\nFuzzТекст\nok example.invalid/fuzz\n' ;;
 *) printf '%s\n' "$*" >> "$CALLS"
@@ -115,6 +116,7 @@ func TestFuzzStopsAfterCampaignFailure(t *testing.T) {
 	cmd.Env = append(makeToolPath(t, root, `#!/bin/sh
 case "$1" in
 list) echo example.invalid/fuzz ;;
+run) printf 'example.invalid/fuzz FuzzOne true\nexample.invalid/fuzz FuzzTwo true\n' ;;
 test) case " $* " in
 *' -list='*) printf 'FuzzOne\nFuzzTwo\nok example.invalid/fuzz\n' ;;
 *) printf '%s\n' "$*" >> "$CALLS"; exit 7 ;;
@@ -312,7 +314,7 @@ func TestMakeScannerOffline(t *testing.T) {
 }
 
 func TestMakeBlocksMissingEvidence(t *testing.T) {
-	for _, mode := range []string{"same-name", "skip", "bench"} {
+	for _, mode := range []string{"same-name", "skip", "bench", "early-exit"} {
 		t.Run(mode, func(t *testing.T) {
 			// Arrange.
 			root := makeFixture(t)
@@ -322,7 +324,15 @@ func TestMakeBlocksMissingEvidence(t *testing.T) {
 				name = "TestLivePaid"
 			}
 			cmd := exec.CommandContext(t.Context(), "make", target)
-			if mode == "bench" {
+			if mode == "early-exit" {
+				write(t, filepath.Join(root, "early_test.go"), []byte(`//go:build live
+
+package fixture
+import "testing"
+func TestMain(m *testing.M) {}
+func TestLiveRequired(t *testing.T) { t.Fatal("required") }
+`))
+			} else if mode == "bench" {
 				write(
 					t,
 					filepath.Join(root, "bench_test.go"),

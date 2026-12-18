@@ -1,11 +1,11 @@
-// Report test declarations in files added by a build profile, even when a
-// mutually exclusive default file declares a test with the same name.
+// Build the source inventory independently of TestMain and go test -list.
 package main
 
 import (
 	"encoding/json"
 	"fmt"
 	"go/ast"
+	"go/doc"
 	"go/parser"
 	"go/token"
 	"io"
@@ -13,11 +13,13 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"unicode"
+	"unicode/utf8"
 )
 
 func files(tag string) map[string]string {
 	args := []string{"list", "-tags=" + tag, "-json=Dir,ImportPath,TestGoFiles,XTestGoFiles"}
-	if os.Args[1] != "fuzz" {
+	if os.Args[2] == "race" {
 		args = append(args, "-race")
 	}
 	cmd := exec.Command("go", append(args, "./...")...)
@@ -46,19 +48,49 @@ func files(tag string) map[string]string {
 	}
 }
 
-func main() {
-	ordinary := files("")
-	for file, pkg := range files(os.Args[1]) {
-		if _, exists := ordinary[file]; exists {
-			continue
+func isTest(name string) bool {
+	for _, prefix := range []string{"Test", "Benchmark", "Fuzz"} {
+		if suffix, ok := strings.CutPrefix(name, prefix); ok {
+			r, _ := utf8.DecodeRuneInString(suffix)
+			return !unicode.IsLower(r)
 		}
-		src, err := parser.ParseFile(token.NewFileSet(), file, nil, 0)
+	}
+	return false
+}
+
+func main() {
+	tag := os.Args[1]
+	active := files(tag)
+	ordinary := active
+	if tag != "" {
+		ordinary = files("")
+	}
+	for file, pkg := range active {
+		_, common := ordinary[file]
+		src, err := parser.ParseFile(token.NewFileSet(), file, nil, parser.ParseComments)
 		if err != nil {
 			panic(err)
 		}
 		for _, decl := range src.Decls {
-			if f, ok := decl.(*ast.FuncDecl); ok && f.Recv == nil {
-				fmt.Println(pkg, f.Name.Name)
+			f, ok := decl.(*ast.FuncDecl)
+			if !ok || f.Recv != nil || !isTest(f.Name.Name) {
+				continue
+			}
+			if f.Name.Name == "TestMain" && len(f.Type.Params.List) == 1 {
+				if ptr, ok := f.Type.Params.List[0].Type.(*ast.StarExpr); ok {
+					if id, ok := ptr.X.(*ast.SelectorExpr); ok && id.Sel.Name == "M" {
+						continue
+					}
+					if id, ok := ptr.X.(*ast.Ident); ok && id.Name == "M" {
+						continue
+					}
+				}
+			}
+			fmt.Println(pkg, f.Name.Name, common)
+		}
+		for _, ex := range doc.Examples(src) {
+			if ex.Output != "" || ex.EmptyOutput {
+				fmt.Println(pkg, "Example"+ex.Name, common)
 			}
 		}
 	}

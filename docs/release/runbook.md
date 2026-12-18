@@ -41,7 +41,9 @@ A break requires a regular tracked docs/releases/<version>/NOTICE.md in
 that commit. Major import path migrations require separate preparation.
 
 The script prepares a private checkout and validates directory-derived
-module names and tag availability before activating a transaction. Only
+module names, manifest file types, Git export contents and tag availability
+before activating a transaction. A Git export filter that removes or alters
+tracked files blocks the release. Only
 go.mod and go.sum may change. A private file proxy and fresh module cache
 serve internal archives with workspace and replacements disabled. Public
 dependencies retain checksum database verification. A consumer resolves
@@ -56,7 +58,8 @@ A refusal retains the candidate. Never force or retry with a new bump.
 
 Format 4 records are under library-releases/active in the Git common directory.
 After a crash verify the process has exited before removing a stale lock.
-Use make release-inspect to refresh remote observations. Resolve unknown
+Use make release-inspect to refresh remote observations. An incomplete
+inventory cannot establish delivery. Recheck it against the original source. Resolve unknown
 outcomes, partial delivery and collisions before proceeding. Never edit the
 records. Use make release-resume for the same transaction. A missing gate
 requires a fresh check and budget. A matching receipt avoids repeating live

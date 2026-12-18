@@ -42,7 +42,7 @@ clean() {
 }
 clean_checkout() {
   local changes
-  changes=$(git -C "$checkout" status --porcelain --ignored) || fail 'cannot inspect candidate state'
+  changes=$(git -C "$checkout" status --porcelain --ignored --untracked-files=all) || fail 'cannot inspect candidate state'
   [[ -z "$changes" ]] || fail 'candidate is dirty'
 }
 main_source() {
@@ -106,8 +106,33 @@ fast_forward() {
   git -C "$checkout" merge-base --is-ancestor "$remote_oid" "$source" || fail 'remote main cannot fast-forward to selected source'
   put remote-main "$remote_oid"
 }
+source_inventory() {
+  local inventory
+  inventory=$(git ls-tree -r --name-only "$source" |
+    awk '/(^|\/)go[.]mod$/ && !/(^|\/)([.]|vendor\/)/ {if ($0=="go.mod") print "."; else {sub("/go[.]mod$", ""); print}}' |
+    LC_ALL=C sort)
+  get modules >/dev/null
+  [[ -n "$inventory" ]] && printf '%s\n' "$inventory" | cmp -s - "$active/modules" || fail 'source module inventory changed'
+}
+expected_refs() {
+  local module ref candidate
+  candidate=$(get candidate)
+  [[ "$candidate" =~ ^[0-9a-f]{40}$ ]] || fail 'invalid candidate record'
+  while IFS= read -r module; do
+    ref="refs/tags/$version"; [[ "$module" == . ]] || ref="refs/tags/$module/$version"
+    printf '%s %s\n' "$ref" "$candidate"
+  done < "$active/modules"
+}
+check_refs() {
+  local expected
+  source_inventory
+  expected=$(expected_refs)
+  get refs >/dev/null
+  [[ -n "$expected" ]] && printf '%s\n' "$expected" | cmp -s - "$active/refs" || fail 'ref inventory record changed'
+}
 observe() {
   local rows ref oid found count=0 total=0 delivered=0
+  check_refs
   if ! remote_main; then put status unknown; return 1; fi
   if git -C "$checkout" merge-base --is-ancestor "$source" "$remote_oid"; then delivered=1; fi
   if ! rows=$(git ls-remote --refs -- "$remote" 'refs/tags/*'); then put status unknown; return 1; fi
@@ -118,6 +143,7 @@ observe() {
     if [[ -n "$found" && "$found" != "$oid" ]]; then put status collision; return 1; fi
     [[ -z "$found" ]] || count=$((count+1))
   done < "$active/refs"
+  (( total > 0 )) || fail 'empty ref inventory'
   if (( count == total && delivered == 1 )); then put status complete
   elif (( count == 0 )); then put status none
   else put status partial; fi
@@ -130,7 +156,10 @@ load() {
   source=$(get source); version=$(get version); kind=$(get kind)
   [[ "$source" =~ ^[0-9a-f]{40}$ && "$version" =~ ^v[01]\.[0-9]+\.[0-9]+$ ]] || fail 'invalid source/version record'
   [[ "$kind" == patch || "$kind" == break ]] || fail 'invalid release kind'
+  case "$(get status)" in none|unknown|collision|partial|complete) ;; *) fail 'invalid publication status';; esac
+  case "$(get phase)" in preparing|prepared) ;; *) fail 'invalid preparation phase';; esac
   checkout="$active/checkout"
+  source_inventory
   notice
   [[ -d "$checkout/.git" && ! -L "$checkout" && ! -L "$checkout/.git" ]] || fail 'invalid candidate checkout'
 }
@@ -146,11 +175,7 @@ validate() {
     parent=$(git -C "$checkout" rev-list --parents -n 1 HEAD)
     [[ "$parent" == "$candidate $source" ]] || fail 'candidate ancestry changed'
   fi
-  expected=$(while IFS= read -r module; do
-    ref="refs/tags/$version"; [[ "$module" == . ]] || ref="refs/tags/$module/$version"
-    printf '%s %s\n' "$ref" "$candidate"
-  done < "$active/modules")
-  [[ "$(cat "$active/refs")" == "$expected" ]] || fail 'ref inventory record changed'
+  check_refs
   allowed=$(while IFS= read -r module; do
     if [[ "$module" == . ]]; then printf 'go.mod\ngo.sum\n'; else printf '%s/go.mod\n%s/go.sum\n' "$module" "$module"; fi
   done < "$active/modules")
@@ -166,15 +191,16 @@ validate() {
 }
 seal() {
   local module ref oid existing
-  : > "$active/refs"
+  local planned
+  planned=$(expected_refs)
   while IFS= read -r module; do
     ref="refs/tags/$version"; [[ "$module" == . ]] || ref="refs/tags/$module/$version"
     oid=$(get candidate)
     existing=$(git -C "$checkout" show-ref --verify --hash "$ref" 2>/dev/null || true)
     [[ -z "$existing" || "$existing" == "$oid" ]] || fail "isolated tag collision: $ref"
     [[ -n "$existing" ]] || git -C "$checkout" update-ref "$ref" "$oid" "$(printf '%040d' 0)"
-    printf '%s %s\n' "$ref" "$oid" >> "$active/refs"
   done < "$active/modules"
+  put refs "$planned"
 }
 prepare() {
   local module modpath file
@@ -238,12 +264,15 @@ operation=${1:-}
 case "$operation" in
  inspect)
   load
-  if [[ -f "$active/refs" ]]; then observe || true; fi
+  if [[ -e "$active/refs" || $(get phase) == prepared ]]; then
+    validate
+    observe || true
+  fi
   for field in format branch remote-main source version kind phase candidate status; do [[ ! -f "$active/$field" ]] || printf '%s: %s\n' "$field" "$(get "$field")"; done
   exit 0;;
  abandon)
   load; clean
-  [[ ! -e "$active/attempted" && $(get status) == none ]] || fail 'publication may have started'
+  [[ ! -e "$active/attempted" && ! -L "$active/attempted" && $(get status) == none ]] || fail 'publication may have started'
   remote_main || fail 'unknown remote'
   [[ "$remote_oid" == "$(get remote-main)" ]] || fail 'remote main changed'
   rows=$(git ls-remote --refs -- "$remote" 'refs/tags/*')
@@ -296,6 +325,7 @@ case "$operation" in
       file=go.mod; [[ "$module" == . ]] || file="$module/go.mod"
       mode=$(git -C "$checkout" ls-tree "$source" -- "$file" | awk '{print $1}')
       [[ "$mode" == 100644 || "$mode" == 100755 ]] || fail "manifest must be a tracked regular file: $file"
+      [[ ! -L "$checkout/$module/go.sum" ]] || fail "invalid checksum file: $module"
       path=$(cd "$checkout/$module" && go list -m -f '{{.Path}}')
       [[ "$module" == . || "$path" == "$(head -n 1 "$active/module-paths")/$module" ]] || fail "unexpected module path: $path"
       printf '%s\n' "$path" >> "$active/module-paths"
@@ -303,7 +333,8 @@ case "$operation" in
       [[ -z $(git show-ref --verify "$ref" 2>/dev/null || true) ]] || fail "local tag collision: $ref"
       [[ -z $(printf '%s\n' "$rows" | awk -v r="$ref" '$2==r') ]] || fail "remote tag collision: $ref"
     done < "$active/modules"
-    [[ $(git -C "$checkout" ls-files -- 'go.mod' '*/go.mod' | grep -Ev '(^|/)(\.|vendor/)' | wc -l) -eq $(wc -l < "$active/modules") ]] || fail 'incomplete module discovery'
+    source_inventory
+    (cd "$checkout" && python3 "$repo/scripts/graph.py" "$active" "$version" preflight)
     fast_forward
     mv "$active" "$base/active"
     active="$base/active"; checkout="$active/checkout"
@@ -328,16 +359,17 @@ else
   gate
   fresh
   confirmed=$(receipt)
+  planned_refs=$(expected_refs)
   printf 'Source: %s\nCandidate: %s\nVersion: %s\nDestination: %s\n' "$source" "$(get candidate)" "$version" "$remote"
   printf 'refs/heads/main %s\n' "$source"
-  cat "$active/refs"
+  printf '%s\n' "$planned_refs"
   [[ "$remote" != https:* || -t 0 ]] || fail 'interactive terminal required'
   read -r -p 'Publish these exact refs? [y/N] ' answer
   [[ "$answer" == y || "$answer" == Y ]] || fail 'aborted; candidate retained'
   clean; main_source; validate; fresh; fast_forward
-  [[ $(get verified) == "$confirmed" && $(receipt) == "$confirmed" ]] || fail 'gate changed'
+  [[ $(get verified) == "$confirmed" && $(receipt) == "$confirmed" && $(expected_refs) == "$planned_refs" ]] || fail 'gate changed'
   refs=("$source:refs/heads/main")
-  while IFS=' ' read -r ref oid; do refs+=("$oid:$ref"); done < "$active/refs"
+  while IFS=' ' read -r ref oid; do refs+=("$oid:$ref"); done <<< "$planned_refs"
   put attempted yes
   put status unknown
   git -C "$checkout" push --atomic --no-signed --no-follow-tags -- "$remote" "${refs[@]}" || true

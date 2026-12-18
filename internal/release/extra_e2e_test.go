@@ -243,6 +243,7 @@ func TestE2EReleaseResumeRechecksVersionAndReceipt(t *testing.T) {
 			case "receipt":
 				write(t, filepath.Join(record, "verified"), []byte("different candidate\n"))
 			case "untracked":
+				command(t, filepath.Join(record, "checkout"), nil, "git", "config", "status.showUntrackedFiles", "no")
 				write(t, filepath.Join(record, "checkout/extra.go"), []byte("package fixture\n"))
 			}
 			before := command(t, f.repo, nil, "git", "ls-remote", "--refs", f.remote)
@@ -252,6 +253,60 @@ func TestE2EReleaseResumeRechecksVersionAndReceipt(t *testing.T) {
 			// Assert.
 			if err == nil || command(t, f.repo, nil, "git", "ls-remote", "--refs", f.remote) != before {
 				t.Fatalf("unsafe resume: %s", out)
+			}
+		})
+	}
+}
+
+func TestE2EReleaseRejectsIncompleteInventory(t *testing.T) {
+	// Arrange: the source has already arrived, but none of the proposed tags have.
+	f := newReleaseFixture(t)
+	command(t, f.repo, nil, "git", "push", "--no-signed", "origin", "main")
+	t.Setenv("TOOLSY_RELEASE_FIXTURE_ANSWER", "n\n")
+	if out, err := f.invoke(t, "patch"); err == nil || !strings.Contains(out, "candidate retained") {
+		t.Fatal(out)
+	}
+	record := filepath.Join(f.repo, ".git/library-releases/active")
+	refs := filepath.Join(record, "refs")
+	original := read(t, refs)
+	write(t, refs, nil)
+	// Act.
+	inspect, inspectErr := f.invoke(t, "inspect")
+	write(t, refs, original)
+	command(t, f.repo, nil, "git", "--git-dir="+f.remote, "update-ref", "refs/tags/packages/test/v0.0.1", "main")
+	write(t, filepath.Join(record, "modules"), []byte(".\n"))
+	abandon, abandonErr := f.invoke(t, "abandon")
+	// Assert.
+	if inspectErr == nil || strings.Contains(inspect, "status: complete") || abandonErr == nil {
+		t.Fatalf("incomplete records accepted: %s %s", inspect, abandon)
+	}
+	if _, err := os.Stat(record); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestE2EReleasePreflightFiles(t *testing.T) {
+	for _, mode := range []string{"symlink", "export-ignore"} {
+		t.Run(mode, func(t *testing.T) {
+			// Arrange.
+			f := newReleaseFixture(t)
+			if mode == "symlink" {
+				if err := os.Symlink("go.mod", filepath.Join(f.repo, "go.sum")); err != nil {
+					t.Fatal(err)
+				}
+			} else {
+				write(t, filepath.Join(f.repo, ".gitattributes"), []byte("/fixture.go export-ignore\n"))
+			}
+			command(t, f.repo, nil, "git", "add", ".")
+			command(t, f.repo, nil, "git", "commit", "--no-gpg-sign", "-m", mode)
+			// Act.
+			out, err := f.invoke(t, "patch")
+			// Assert.
+			if err == nil || command(t, f.repo, nil, "git", "ls-remote", "--refs", f.remote) != f.initialRefs {
+				t.Fatalf("preflight: %v %s", err, out)
+			}
+			if _, err := os.Stat(filepath.Join(f.repo, ".git/library-releases/active")); !os.IsNotExist(err) {
+				t.Fatal("bad input activated a transaction")
 			}
 		})
 	}

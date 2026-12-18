@@ -127,9 +127,10 @@ concurrent external writers are not a crash-atomic multi-file transaction guaran
 ## 7. Release artifacts and checkout
 
 The current [shell release](../scripts/release.sh) uses an isolated checkout and
-an automatically discovered module inventory. It runs source gates, prepares
-internal requirements, and atomically publishes source to main and candidate to
-root/module tags. The caller's HEAD, index, files and refs remain unchanged.
+an automatically discovered module inventory. The operator checks the source
+first. The script aligns internal requirements, tests the exact candidate and
+requests confirmation before atomically publishing source to main and
+candidate to root/module tags. The caller's HEAD, index, files and refs remain unchanged.
 
 See [the runbook](release/runbook.md) for confirmation and inspect/resume/finish
 recovery. [Shell contract tests](../internal/release/release_test.go) use disposable

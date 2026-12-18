@@ -43,13 +43,20 @@ def run(profile):
     selected = {key for key in tests if key[1].startswith(pattern)}
     for package, name in sorted(tests):
         print(profile, package, name, "selected" if (package, name) in selected else "excluded")
-    if tags:
-        helper = Path(__file__).parent / "testdata" / "inventory.go"
-        declarations = subprocess.check_output(["go", "run", str(helper), profile], text=True)
-        added = {tuple(line.split()) for line in declarations.splitlines()}
-        missed = (tests & added) - selected
-        if missed:
-            sys.exit(f"unselected tagged suite: {sorted(missed)}")
+    helper = Path(__file__).parent / "testdata" / "inventory.go"
+    declarations = subprocess.check_output(["go", "run", str(helper), profile if tags else "",
+                                           "race" if flags else "normal"], text=True)
+    declared = set()
+    added = set()
+    for line in declarations.splitlines():
+        package, name, common = line.split()
+        declared.add((package, name))
+        if common == "false":
+            added.add((package, name))
+    if declared != tests:
+        sys.exit(f"test discovery mismatch: missing={sorted(declared-tests)} extra={sorted(tests-declared)}")
+    if added - selected:
+        sys.exit(f"unselected tagged suite: {sorted(added-selected)}")
     coverage = os.getenv("COVER_PROFILE", "coverage.out")
     args = {"cover": ["-coverprofile=" + coverage], "bench": ["-run=^$", "-bench=.", "-benchmem"]}
     if prefix:

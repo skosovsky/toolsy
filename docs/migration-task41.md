@@ -142,15 +142,13 @@ The former Go CLI, bootstrap wrapper, module-list input and `-prepare-only` mode
 have been removed. See [the current release runbook](release/runbook.md) and
 [verification contract](verification.md).
 
-`make release-patch` / `make release` select committed source on local main,
-run lint/unit/integration/e2e in an isolated checkout, align all automatically
-discovered modules, and atomically publish source to remote main and prepared
-candidate to exact root/module tags. The local checkout and refs remain unchanged.
-Use `RELEASE_SOURCE=<full-SHA>` to select an ancestor, and `make release-inspect`,
-`make release-resume`, `make release-finish` for retained transaction recovery.
-Module artifact consumption is an ordinary Go e2e test using a local file proxy;
-it is not a custom release-runner phase. Production remotes are never used by
-release regression fixtures.
+First run the complete source matrix in the runbook. Pass that verified commit
+as `RELEASE_SOURCE=<full-SHA>` to `make release` for a break or `make release-patch`
+for a patch. The script prepares the manifests in isolation, tests imports
+through a private file proxy and runs the full matrix on the candidate.
+Confirmation authorizes one atomic push of source to main and candidate to
+the displayed tags. Regression fixtures use disposable bare remotes.
+See the runbook for inspection, recovery, abandonment and archival.
 
 ## HTTP pool ownership and explicit settings (R07 / D18 / D19)
 
