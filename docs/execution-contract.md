@@ -34,8 +34,10 @@ receive separate copies. Validators are reject-only. Dynamic map sanitizers
 return their final map through the same bounded JSON domain.
 
 Promoted public fields participate in the comparison and defensive copies.
-Export anonymous fields unless they embed a struct by value. The extractor
-rejects unexported embedded pointers and other non-struct embeddings.
+Snapshots follow the concrete runtime value, including embedded pointers
+behind interfaces. A decoder must initialize unexported embedded pointers
+itself if encoding/json cannot allocate them. Map keys retain their identity
+and must be immutable. Keep host resources outside mutable argument data.
 For structs with custom JSON or text codecs, the decoded representation
 must also match private state (for example the instant in time.Time).
 

@@ -660,13 +660,17 @@ func TestFinalAttachmentIdentity(t *testing.T) {
 	require.NotEqual(t, first, second)
 }
 
-func TestFinalUnsafeEmbedding(t *testing.T) {
+func TestFinalEmbeddedCycle(t *testing.T) {
 	// Arrange.
-	type unsafeDTO struct{ *promotedInput }
+	type inner struct{ Next any }
+	type envelope struct{ *inner }
+	source := envelope{&inner{}}
+	source.Next = source
 	// Act.
-	_, err := NewExtractor[unsafeDTO](false)
+	copied := cloneTypedArgValue(source)
 	// Assert.
-	require.ErrorContains(t, err, "export non-struct embedded fields")
+	require.NotSame(t, source.inner, copied.inner)
+	require.Same(t, copied.inner, copied.Next.(envelope).inner)
 }
 
 func TestFinalRegistryValidator(t *testing.T) {
@@ -710,4 +714,107 @@ func updateCaseTool(t *testing.T, name string, seen *[]string) Tool {
 	)
 	require.NoError(t, err)
 	return tool
+}
+
+type grantDetails struct {
+	Amount     int      `json:"amount"`
+	Recipients []string `json:"recipients"`
+}
+type grantPayload struct{ *grantDetails }
+type grantInput struct {
+	Payload any `json:"payload"`
+}
+
+func (a *grantInput) UnmarshalJSON(raw []byte) error {
+	var decoded struct {
+		Payload grantDetails `json:"payload"`
+	}
+	if err := json.Unmarshal(raw, &decoded); err != nil {
+		return err
+	}
+	a.Payload = grantPayload{&decoded.Payload}
+	return nil
+}
+
+func TestFinalRuntimeGrant(t *testing.T) {
+	for _, custom := range []bool{false, true} {
+		t.Run(fmt.Sprintf("binder=%t", custom), func(t *testing.T) {
+			// Arrange.
+			const raw = `{"payload":{"amount":10,"recipients":["A"]}}`
+			var seen []grantDetails
+			var resume bool
+			spec := TypedToolSpec[NoSubject, NoScope, grantInput, string, string]{
+				Name:    "update",
+				Options: []ToolOption{WithRequiresConfirmation()},
+				ArgValidator: func(a grantInput) error {
+					if resume {
+						a.Payload.(grantPayload).Amount = 20
+					}
+					return nil
+				},
+				Policy: func(_ context.Context, r TypedPolicyRequest[NoSubject, NoScope, grantInput]) Decision {
+					if resume {
+						r.Args.Payload.(grantPayload).Recipients[0] = "B"
+					}
+					return AllowDecision()
+				},
+				Handler: func(_ context.Context, _ TypedCallContext[NoSubject, NoScope], _ *RunEnv, a ValidatedArgs[grantInput]) (ToolResult[string, string], error) {
+					seen = append(seen, *a.Value.Payload.(grantPayload).grantDetails)
+					return NewToolResult[string, string]("ok"), nil
+				},
+			}
+			if custom {
+				spec.ArgsBinder = func(_ context.Context, r ArgsBindRequest) (ValidatedArgs[grantInput], error) {
+					var a grantInput
+					err := json.Unmarshal(r.Input.ArgsJSON, &a)
+					return ValidatedArgs[grantInput]{Value: a, Raw: r.Input.ArgsJSON}, err
+				}
+			}
+			tool, err := NewTypedTool(spec)
+			require.NoError(t, err)
+			run := approvedUpdate(t, tool, [2]string{raw, raw}, false)
+			require.Empty(t, seen)
+			// Act.
+			resume = true
+			err = run("resume")
+			// Assert.
+			require.NoError(t, err)
+			require.Equal(t, []grantDetails{{Amount: 10, Recipients: []string{"A"}}}, seen)
+		})
+	}
+}
+
+func TestFinalRuntimeContext(t *testing.T) {
+	// Arrange.
+	user := grantPayload{&grantDetails{Amount: 10}}
+	ctx := NewCallContext(user, user, WithCallValue("owner", user))
+	var observed int
+	tool, err := NewTypedTool(TypedToolSpec[grantPayload, grantPayload, struct{}, string, string]{
+		Name: "pay",
+		Handler: func(_ context.Context, c TypedCallContext[grantPayload, grantPayload], _ *RunEnv, _ ValidatedArgs[struct{}]) (ToolResult[string, string], error) {
+			observed = c.Subject.Amount + c.Scope.Amount + c.Values["owner"].(grantPayload).Amount
+			return NewToolResult[string, string]("ok"), nil
+		},
+	})
+	require.NoError(t, err)
+	reg := mustBuildRegistry(
+		t,
+		[]Tool{tool},
+		WithPolicy("id", PolicyFunc(func(_ context.Context, r PolicyRequest) Decision {
+			r.CallContext.Subject.(grantPayload).Amount = 20
+			r.CallContext.Scope.(grantPayload).Amount = 21
+			r.CallContext.Values["owner"].(grantPayload).Amount = 22
+			return AllowDecision()
+		})),
+	)
+	// Act.
+	err = reg.Execute(
+		t.Context(),
+		ToolCall{ToolName: "pay", CallContext: ctx, Input: ToolInput{ArgsJSON: []byte("{}")}},
+		func(Chunk) error { return nil },
+	)
+	// Assert.
+	require.NoError(t, err)
+	require.Equal(t, 10, user.Amount)
+	require.Equal(t, 30, observed)
 }

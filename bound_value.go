@@ -78,11 +78,21 @@ func sameBoundFields(a, b reflect.Value, depth int) bool {
 	}
 	for i := range a.NumField() {
 		f := a.Type().Field(i)
-		if (f.IsExported() || f.Anonymous) && !sameBoundValue(a.Field(i), b.Field(i), depth+1) {
+		if f.IsExported() {
+			if !sameBoundValue(a.Field(i), b.Field(i), depth+1) {
+				return false
+			}
+		} else if f.Anonymous && !sameBoundValue(copiedEmbedding(a, i), copiedEmbedding(b, i), depth+1) {
 			return false
 		}
 	}
 	return true
+}
+
+func copiedEmbedding(v reflect.Value, index int) reflect.Value {
+	out := reflect.New(v.Type()).Elem()
+	out.Set(v)
+	return ownedEmbedding(out.Field(index))
 }
 
 func hasInputCodec(t reflect.Type) bool {
@@ -91,31 +101,6 @@ func hasInputCodec(t reflect.Type) bool {
 		ptr.Implements(reflect.TypeFor[encoding.TextUnmarshaler]()) ||
 		ptr.Implements(reflect.TypeFor[json.Marshaler]()) ||
 		ptr.Implements(reflect.TypeFor[encoding.TextMarshaler]())
-}
-
-// Reflection cannot replace an unexported embedded pointer with its clone.
-// Reject that DTO shape before validation can mutate its promoted fields.
-func unsafeInputEmbedding(t reflect.Type, seen map[reflect.Type]bool) bool {
-	if seen[t] {
-		return false
-	}
-	seen[t] = true
-	if t.Kind() == reflect.Pointer || t.Kind() == reflect.Map || t.Kind() == reflect.Array ||
-		t.Kind() == reflect.Slice {
-		return unsafeInputEmbedding(t.Elem(), seen)
-	}
-	if t.Kind() != reflect.Struct {
-		return false
-	}
-	for f := range t.Fields() {
-		if !f.IsExported() && f.Anonymous && f.Type.Kind() != reflect.Struct {
-			return true
-		}
-		if (f.IsExported() || f.Anonymous) && unsafeInputEmbedding(f.Type, seen) {
-			return true
-		}
-	}
-	return false
 }
 
 func sameBoundMap(a, b reflect.Value, depth int) bool {

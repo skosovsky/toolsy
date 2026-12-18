@@ -42,8 +42,8 @@ and `NewDynamicToolFromSpec` (decode, schema, object check, then `ValidateArgs`)
 Admission returns the same final bytes used at dispatch for the same inputs.
 The standard path retains the source bytes. Binders supply matching final
 `Raw` and `Value`. The comparison covers promoted public fields and the
-internal representation of structs with JSON or text codecs. Export embedded
-pointers or embed struct values to allow defensive copying. Dynamic sanitizers must produce a schema-valid JSON map
+internal representation of structs with JSON or text codecs. Snapshots isolate
+promoted fields even when a decoder creates an embedded pointer behind an interface. Dynamic sanitizers must produce a schema-valid JSON map
 with `json.Number` for numbers. See the [execution contract](execution-contract.md).
 
 Known native wrappers forward internally: logging, recovery, budget, truncation,

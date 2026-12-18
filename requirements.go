@@ -199,17 +199,26 @@ func (c *valueCloner) clone(v reflect.Value) reflect.Value {
 	}
 }
 
-// An unexported embedded value can still promote exported fields.
-// Descend in place because the embedding field itself is not settable.
+// An unexported embedding can promote mutable public fields even when
+// introduced by a custom decoder behind an interface.
 func (c *valueCloner) clonePublicFields(out, v reflect.Value) {
 	for i := range v.NumField() {
 		f := v.Type().Field(i)
 		if f.IsExported() {
 			out.Field(i).Set(c.clone(v.Field(i)))
-		} else if f.Anonymous && f.Type.Kind() == reflect.Struct {
-			c.clonePublicFields(out.Field(i), v.Field(i))
+		} else if f.Anonymous {
+			field := ownedEmbedding(out.Field(i))
+			field.Set(c.clone(field))
 		}
 	}
+}
+
+// ownedEmbedding is only used on a field of a fresh, addressable struct
+// copy. Use the exact type and address of that field, never an offset or a
+// pointer into host storage. Reflection otherwise disallows replacing the
+// embedded reference, leaving its promoted fields shared with the original.
+func ownedEmbedding(field reflect.Value) reflect.Value {
+	return reflect.NewAt(field.Type(), field.Addr().UnsafePointer()).Elem()
 }
 
 func (c *valueCloner) cloneReference(v reflect.Value) reflect.Value {
