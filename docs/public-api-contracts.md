@@ -158,3 +158,8 @@ Proxy schema bytes must be valid Unicode JSON before normalization. A host
 that implements its own marshaler owns the fidelity of its returned JSON.
 The digest covers the emitted manifest. Use the standard Go 1.27.5 build
 with `encoding/json/v2` and `encoding/json/jsontext` enabled by default.
+
+Typed input and result generation checks registered types and formats,
+property names and descriptions before the schema library marshals them.
+Toolsy checks its additional description and enum tags before compilation.
+Malformed Unicode fails construction, including in nested generated schemas.

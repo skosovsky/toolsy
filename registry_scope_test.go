@@ -661,3 +661,48 @@ func TestSchemaIdentityBeforeNormalization(t *testing.T) {
 	require.Error(t, dynamicErr)
 	require.Error(t, viewErr)
 }
+
+func TestGeneratedSchemaIdentity(t *testing.T) {
+	type token string
+	type nested struct {
+		Values map[string][]*token `json:"values"`
+	}
+	type tagged struct {
+		Value string `json:"value" jsonschema:"\xff"`
+	}
+	for _, tc := range []struct {
+		kind, format string
+		valid        bool
+	}{
+		{"string", "\xff", false}, {"\xfe", "ok", false}, {"string", "�", true},
+	} {
+		// Arrange.
+		schemas := NewSchemaRegistry()
+		schemas.RegisterType(token(""), tc.kind, tc.format)
+		// Act.
+		_, inputErr := NewTool(
+			"pay",
+			"pay",
+			func(context.Context, *RunEnv, nested) (string, error) { return "", nil },
+			WithSchemaRegistry(schemas),
+		)
+		_, outputErr := NewTool(
+			"pay",
+			"pay",
+			func(context.Context, *RunEnv, struct{}) (nested, error) { return nested{}, nil },
+			WithSchemaRegistry(schemas),
+		)
+		// Assert.
+		if tc.valid {
+			require.NoError(t, inputErr)
+			require.NoError(t, outputErr)
+		} else {
+			require.Error(t, inputErr)
+			require.Error(t, outputErr)
+		}
+	}
+	// Arrange / Act.
+	_, err := NewTool("pay", "pay", func(context.Context, *RunEnv, tagged) (string, error) { return "", nil })
+	// Assert.
+	require.Error(t, err)
+}

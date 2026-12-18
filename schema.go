@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"unicode/utf8"
 
 	"github.com/google/jsonschema-go/jsonschema"
 
@@ -100,6 +101,9 @@ func generateSchemaWithRawDefault[T any](
 	if schema == nil {
 		return nil, nil, errNilSchema
 	}
+	if !validGeneratedText(schema) {
+		return nil, nil, NewValidationError("generated schema contains invalid UTF-8")
+	}
 	data, err := marshalManifestJSON(schema)
 	if err != nil {
 		return nil, nil, err
@@ -113,6 +117,9 @@ func generateSchemaWithRawDefault[T any](
 		return nil, nil, errors.New("generated schema must be an object")
 	}
 	enrichSchemaFromStructTags(schemaMap, reflect.TypeOf(*new(T)))
+	if _, err = marshalManifestJSON(schemaMap); err != nil {
+		return nil, nil, err
+	}
 	if cfg.Strict {
 		applyStrictMode(schemaMap)
 	}
@@ -122,6 +129,24 @@ func generateSchemaWithRawDefault[T any](
 		return nil, nil, err
 	}
 	return schemaMap, resolved, nil
+}
+
+// jsonschema.For emits object properties, map values and array items. Check
+// user-supplied strings before Schema.MarshalJSON can replace malformed bytes.
+func validGeneratedText(s *jsonschema.Schema) bool {
+	if s == nil {
+		return true
+	}
+	if !utf8.ValidString(s.Type) || !utf8.ValidString(s.Format) || !utf8.ValidString(s.Description) ||
+		!validViewStrings(s.Types) || !validViewStrings(s.Required) || !validViewStrings(s.PropertyOrder) {
+		return false
+	}
+	for name, child := range s.Properties {
+		if !utf8.ValidString(name) || !validGeneratedText(child) {
+			return false
+		}
+	}
+	return validGeneratedText(s.AdditionalProperties) && validGeneratedText(s.Items)
 }
 
 // enrichSchemaFromStructTags adds description and enum from struct tags to root-level properties.
