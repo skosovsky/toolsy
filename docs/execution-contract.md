@@ -48,6 +48,11 @@ and must be immutable. Keep host resources outside mutable argument data.
 For types with custom JSON or text codecs, including maps, slices and
 arrays, the entire decoded representation
 must also match private state (for example the instant in time.Time).
+This includes streaming JSON methods (UnmarshalJSONFrom, MarshalJSONTo)
+and AppendText. For custom binders NaN in a compared value, including a
+complex component, fails validation even for two identical bit patterns.
+Use unsigned integer fields for exact IEEE 754 bit patterns and convert
+them inside the handler after authorization.
 The sign of floating-point zero matters in codec representations and map
 keys too. Use a DTO when the decoded representation cannot be compared
 unambiguously. Tracing forwards the prepared capability of its wrapped tool.

@@ -5,6 +5,7 @@ import (
 	"encoding"
 	"encoding/json"
 	"encoding/json/jsontext"
+	jsonv2 "encoding/json/v2"
 	"errors"
 	"math"
 	"reflect"
@@ -79,10 +80,12 @@ func sameBoundValue(a, b reflect.Value, depth int, exact bool) bool {
 		}
 		return true
 	case reflect.Float32, reflect.Float64:
-		return math.Float64bits(a.Float()) == math.Float64bits(b.Float())
+		// Reject NaN before comparing bits. Float and Complex widen 32-bit
+		// components and can silently turn a signaling NaN into a quiet one.
+		return a.Equal(b) && math.Float64bits(a.Float()) == math.Float64bits(b.Float())
 	case reflect.Complex64, reflect.Complex128:
 		x, y := a.Complex(), b.Complex()
-		return math.Float64bits(real(x)) == math.Float64bits(real(y)) &&
+		return a.Equal(b) && math.Float64bits(real(x)) == math.Float64bits(real(y)) &&
 			math.Float64bits(imag(x)) == math.Float64bits(imag(y))
 	case reflect.Func:
 		return a.IsNil() && b.IsNil()
@@ -107,7 +110,10 @@ func sameBoundFields(a, b reflect.Value, depth int, exact bool) bool {
 
 func hasInputCodec(t reflect.Type) bool {
 	ptr := reflect.PointerTo(t)
-	return ptr.Implements(reflect.TypeFor[json.Unmarshaler]()) ||
+	return ptr.Implements(reflect.TypeFor[jsonv2.UnmarshalerFrom]()) ||
+		ptr.Implements(reflect.TypeFor[jsonv2.MarshalerTo]()) ||
+		ptr.Implements(reflect.TypeFor[encoding.TextAppender]()) ||
+		ptr.Implements(reflect.TypeFor[json.Unmarshaler]()) ||
 		ptr.Implements(reflect.TypeFor[encoding.TextUnmarshaler]()) ||
 		ptr.Implements(reflect.TypeFor[json.Marshaler]()) ||
 		ptr.Implements(reflect.TypeFor[encoding.TextMarshaler]())
