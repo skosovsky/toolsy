@@ -332,3 +332,81 @@ func TestSkippedBinaryDoesNotReachRedactor(t *testing.T) {
 	require.Zero(t, calls)
 	require.NotContains(t, spanContent(rec.Ended()[0]), "[empty]")
 }
+
+func TestStreamToolSummaryBoundary(t *testing.T) {
+	for _, mime := range []string{"", toolsy.MimeTypeText, toolsy.MimeTypeOctetStream, toolsy.MimeTypeToolErrorJSON} {
+		for _, mode := range []string{"off", "capture", "omit"} {
+			t.Run(mode+"/"+mime, func(t *testing.T) {
+				checkStreamSummary(t, mime, mode)
+			})
+		}
+	}
+}
+
+func checkStreamSummary(t *testing.T, mime, mode string) {
+	t.Helper()
+	// Arrange. The built-in stream tool can normalize errors before middleware.
+	tp, rec := newSpanRecorder()
+	t.Cleanup(func() { _ = tp.Shutdown(context.Background()) })
+	chunk := toolsy.Chunk{
+		Event:    toolsy.EventResult,
+		IsError:  true,
+		MimeType: mime,
+		Data:     []byte("{\"message\":\"A\xffAUDIT_MARKER\"}"),
+	}
+	tool, err := toolsy.NewStreamTool(
+		"read",
+		"read",
+		func(_ context.Context, _ *toolsy.RunEnv, _ struct{}, yield func(toolsy.Chunk) error) error {
+			return yield(chunk)
+		},
+		toolsy.WithIndependentStream(),
+	)
+	require.NoError(t, err)
+	var calls int
+	redact := func(kind ContentKind, text string) string {
+		if kind == ContentError {
+			calls++
+			if mode == "omit" {
+				return "[omitted]"
+			}
+		}
+		return text
+	}
+	mw := WithTracing(
+		WithTracerProvider(tp),
+		WithContentCapture(mode != "off"),
+		WithLangfuseCompatibility(true),
+		WithContentRedactor(redact),
+	)
+	reg, err := toolsy.NewRegistryBuilder().Use(mw).Add(tool).Build()
+	require.NoError(t, err)
+	call := toolsy.ToolCall{ToolName: "read", Input: toolsy.ToolInput{ArgsJSON: []byte(`{}`)}}
+	var delivered []byte
+	// Act.
+	err = reg.Execute(
+		t.Context(),
+		call,
+		func(c toolsy.Chunk) error { delivered = append(delivered, c.Data...); return nil },
+	)
+	// Assert. Explicit opt-in exposes a normalized summary unless the host omits it.
+	require.NoError(t, err)
+	require.NotEmpty(t, delivered)
+	normalized := mime != toolsy.MimeTypeToolErrorJSON
+	require.Equal(t, normalized, utf8.Valid(delivered))
+	if mode != "off" && normalized {
+		require.Equal(t, 1, calls)
+	} else {
+		require.Zero(t, calls)
+	}
+	require.Len(t, rec.Ended(), 1)
+	span := rec.Ended()[0]
+	require.True(t, hasAttrKey(span, "toolsy.tool.soft_error"))
+	require.False(t, hasAttrKey(span, "gen_ai.tool.call.result"))
+	exposed := mode == "capture" && (mime == "" || mime == toolsy.MimeTypeText)
+	require.Equal(t, exposed, strings.Contains(spanContent(span), "AUDIT_MARKER"))
+	for _, key := range []string{"toolsy.tool.output", "langfuse.observation.output", "toolsy.tool.soft_error_text"} {
+		v, _ := attrValue(span, key)
+		require.Equal(t, exposed, strings.Contains(v.AsString(), "AUDIT_MARKER"))
+	}
+}

@@ -73,6 +73,16 @@ input and an opted-in exception message may already have been captured.
 Each captured field has a finite byte cap with valid UTF-8 preserved.
 The adapter normalizes each redacted fragment and caps the combined stream
 once. Later fragments cannot fill gaps after a partial rune or truncation.
+This boundary is the chunk **received by WithTracing**. The adapter cannot
+recover the bytes originally supplied by the handler. For example,
+`NewStreamTool` may already have converted a malformed soft error with an
+empty MIME type into valid error JSON containing the original message with
+replacement runes. With capture enabled that summary can reach both mappings.
+An unsupported binary MIME can instead yield a diagnostic describing the MIME.
+Leave capture off for sensitive tools. If collecting other fields, discard the
+entire `ContentError` value when such diagnostics must remain private. A host
+must also classify the remaining content kinds independently.
+
 The adapter accepts damaged text in `toolsy.MimeTypeText` chunks and omits
 non-UTF-8 bytes in other chunk types by ignoring the entire affected chunk.
 This check also precedes soft error decoding. Skipping its content preserves
