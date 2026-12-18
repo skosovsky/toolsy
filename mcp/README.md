@@ -177,7 +177,7 @@ These are accepted dependency limitations, not claims of upstream fixes:
 | Schema and metadata numbers round | `TestCharacterizationSchemaActualWire`; [#1310](https://github.com/modelcontextprotocol/go-sdk/issues/1310), [#1311](https://github.com/modelcontextprotocol/go-sdk/pull/1311) |
 | Typed integer binding changes token spelling | [Numeric boundaries](#numeric-boundaries) and TestIntegerInputs |
 | Unknown result fields disappear; duplicate keys/tags are permissive | DTO and actual HTTP characterization tests; no separately verified issue |
-| SDK TTL cache returns shared pointers, no public per-call bypass | `TestCharacterizationCatalogCacheAliasing`; adapter clones DTOs but Discover is not force-refresh |
+| SDK tools/list TTL cache returns shared pointers, no public per-call bypass | `TestCharacterizationCatalogCacheAliasing`; adapter clones DTOs but Discover is not force-refresh |
 | No public pre-Await completion hook | Sending middleware retires after SDK method returns; progress scheduled after wire terminal but before that point can be accepted. No strict wire-terminal guarantee |
 | No public subscription ACK/filter/ID/error handle | SDK owns automatic listen/ACK and reconnect behavior; public Subscribe/Unsubscribe manage SDK-owned listening, and unsupported filters may be narrowed without a typed capability error (SDK-only lifecycle characterization); adapter Updates is local revocation, not a subscription handle. Direct public Subscribe/Unsubscribe delegates resource subscriptions. A stream whose subscription handler rejects may still make public Subscribe return nil; the SDK marker remains and the next Subscribe can return nil without reopening; host Unsubscribe clears it (TestCharacterizationSubscriptionFailureIsNotReportedOrRetried). No separate upstream issue confirmed |
 | Wrapped JSON-RPC error Data is omitted | `TestCharacterizationWrappedJSONRPCErrorDataLoss` uses SDK public Encode/DecodeMessage only; code/outer safe message survive. Explicit host `ExportConfig.ErrorMapper` returns an owned bounded top-level public jsonrpc.Error with approved data; default raw causes/data remain private. No separate upstream issue confirmed |
@@ -278,8 +278,8 @@ claimed action requires reconciliation. Preserve accepted progress separately.
 
 The pinned SDK exposes NeedsInput but no discriminator accessor. Its public
 JSON serialization preserves nonempty resultType while dropping taskId.
-Inspect that serialization at the sending middleware (before SDK resource
-caching) and at the adapter boundary, including SDK cache hits. No transport
+Inspect that serialization at the sending middleware and again at the
+adapter boundary. No transport
 decoder is installed. The contract concerns SDK-visible values. Empty and
 null discriminators collapse to absence, empty requestState to no state,
 and unknown extension fields can disappear. A missing discriminator therefore
@@ -299,7 +299,12 @@ For an empty inputRequests map without state, explicitly use WithRound
 with an empty Round when the host decides to retry. The adapter supplies
 a non-nil empty response map to the SDK even after copying. The SDK omits
 empty answers on the wire but bypasses both reads and writes of its URI
-cache. Host execution profiles must also exclude continuations from ordinary
+cache. ResourceTool uses this bypass for ordinary reads as well. A delayed
+response could otherwise populate the SDK cache after invalidation and
+cross generations. Direct host ReadResource retains its own SDK TTL
+semantics. Host sending middleware sees a non-nil response map even on
+ordinary adapter reads. Never infer consent or continuation from it.
+Host execution profiles must also exclude continuations from ordinary
 result caching. No existing grant or operation outcome is overridden.
 
 ## SDK v1.9.1 and protocol 2026-07-28
@@ -346,6 +351,6 @@ this policy. Protect credentials in any override. IO frame and SSE event
 limits each default to 16 MiB. Set MaxLineLength and MaxEventSize to host
 budgets. StreamKeepAlive can keep a slow response alive through a proxy.
 A broken stream can still mean the operation ran. Reconcile before retry.
-A positive-TTL resource cache holds 512 entries in the fixture. Adding
+The direct SDK positive-TTL resource cache holds 512 entries in the fixture. Adding
 the 513th evicts the oldest. Zero TTL bypasses storage. Partition host
 results by verified identity and retire old caches on upgrade.

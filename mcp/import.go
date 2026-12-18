@@ -540,7 +540,7 @@ func cloneSDK[T any](value T) (T, error) {
 
 // ResourceTool preserves the resource-as-tool capability without another client.
 // For NeedsInputError, authorize the next resource read and execute this tool
-// with WithRound. Even an empty Round bypasses the SDK resource cache.
+// with WithRound. All adapter reads bypass the SDK resource cache.
 // Prompts, templates and subscriptions use the host SDK session directly.
 //
 //nolint:gocognit // Resource capability, owned continuation and prepared execution form one constructor.
@@ -579,6 +579,10 @@ func (i *Importer) ResourceTool() (toolsy.Tool, error) {
 			defer cancel()
 			request := &sdk.ReadResourceParams{ //nolint:exhaustruct_v5 // Optional payload fields and zero-value synchronization are deliberate.
 				URI: params.URI,
+				// The SDK TTL key is just the URI. Opt out in both directions,
+				// including for replies that arrive after a generation change.
+				// v1.9.1 omits the empty map from the actual request.
+				InputResponses: make(sdk.InputResponseMap),
 			}
 			if round, ok := ctx.Value(roundKey{}).(Round); ok {
 				owned, copyErr := cloneRound(round)

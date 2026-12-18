@@ -26,7 +26,7 @@ Create the host client from ComposeClient's returned options. Install hooks befo
 the handshake, then Bind a session with authenticated identity. If authority changes,
 close that binding and create a new connection/binding; never derive identity from
 remote TTL, cacheScope or _meta. If invalidation occurs, rebuild the registry;
-rediscovery revokes old proxies and replay, but does not bypass SDK TTL. Close the
+rediscovery revokes old proxies and replay, but does not bypass tools/list TTL. Close the
 importer and then the host-owned SDK session. Importer.Close alone does not join
 SDK's connection-lifetime Wait observer.
 
@@ -122,6 +122,8 @@ safe BridgeError text.
 Use named fields in ImportConfig and ToolSnapshot literals. Set LocalNames
 before ComposeClient, then rebuild local indexes from ToolSnapshot.Routes
 after each Discover. See the [routing contract](../mcp/README.md#local-routes).
+ResourceTool bypasses the SDK URI cache on every read, including ordinary
+reads. Account for the extra requests. Direct host reads retain SDK caching.
 The mapping does not grant access. Recheck policy on cache hits and separate
 partitions by verified authority, snapshot and rights revision.
 

@@ -164,8 +164,8 @@ claimed action requires reconciliation. Preserve accepted progress separately.
 
 The pinned SDK exposes NeedsInput but no discriminator accessor. Its public
 JSON serialization preserves nonempty resultType while dropping taskId.
-Inspect that serialization at the sending middleware (before SDK resource
-caching) and at the adapter boundary, including SDK cache hits. No transport
+Inspect that serialization at the sending middleware and again at the
+adapter boundary. No transport
 decoder is installed. The contract concerns SDK-visible values. Empty and
 null discriminators collapse to absence, empty requestState to no state,
 and unknown extension fields can disappear. A missing discriminator therefore
@@ -185,5 +185,10 @@ For an empty inputRequests map without state, explicitly use WithRound
 with an empty Round when the host decides to retry. The adapter supplies
 a non-nil empty response map to the SDK even after copying. The SDK omits
 empty answers on the wire but bypasses both reads and writes of its URI
-cache. Host execution profiles must also exclude continuations from ordinary
+cache. ResourceTool uses this bypass for ordinary reads as well. A delayed
+response could otherwise populate the SDK cache after invalidation and
+cross generations. Direct host ReadResource retains its own SDK TTL
+semantics. Host sending middleware sees a non-nil response map even on
+ordinary adapter reads. Never infer consent or continuation from it.
+Host execution profiles must also exclude continuations from ordinary
 result caching. No existing grant or operation outcome is overridden.

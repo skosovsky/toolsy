@@ -486,3 +486,95 @@ func checkWaitingRoute(t *testing.T, method string) {
 	require.Zero(t, delivered.Load())
 	require.Zero(t, calls.Load())
 }
+
+func TestRouteResourceLateCache(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	entered, release := make(chan struct{}), make(chan struct{})
+	unblock := sync.OnceFunc(func() { close(release) })
+	defer unblock()
+	var calls atomic.Int32
+	var delayed atomic.Bool
+	server := searchServer("east", new(atomic.Int32))
+	server.AddResource(
+		&sdk.Resource{Name: "one", URI: auditResource},
+		func(_ context.Context, r *sdk.ReadResourceRequest) (*sdk.ReadResourceResult, error) {
+			if r.Params.InputResponses != nil || r.Params.RequestState != "" {
+				t.Error("ordinary request exposed round state")
+			}
+			text := "fresh"
+			if calls.Add(1) == 1 {
+				text = "old"
+			}
+			result := &sdk.ReadResourceResult{Contents: []*sdk.ResourceContents{{URI: auditResource, Text: text}}}
+			result.TTLMs = 60000
+			return result, nil
+		},
+	)
+	wait := func(next sdk.MethodHandler) sdk.MethodHandler {
+		return func(ctx context.Context, method string, req sdk.Request) (sdk.Result, error) {
+			response, err := next(ctx, method, req)
+			if method == resourceReadMethod && !delayed.Swap(true) {
+				close(entered)
+				select {
+				case <-ctx.Done():
+					return nil, ctx.Err()
+				case <-release:
+				}
+			}
+			return response, err
+		}
+	}
+	imp := routedPair(t, server, "east", routeConfig("find"), wait)
+	first, err := imp.ResourceTool()
+	require.NoError(t, err)
+	done := make(chan error, 1)
+	go func() {
+		done <- first.Execute(ctx, nil, toolsy.ToolInput{ArgsJSON: []byte(resourceArgs)}, func(toolsy.Chunk) error { t.Error("stale delivery"); return nil })
+	}()
+	select {
+	case <-entered:
+	case <-ctx.Done():
+		t.Fatal(ctx.Err())
+	}
+
+	imp.invalidate("resource", auditResource)
+	unblock()
+	select {
+	case e := <-done:
+		require.ErrorIs(t, e, ErrStale)
+	case <-ctx.Done():
+		t.Fatal(ctx.Err())
+	}
+	fresh, err := imp.ResourceTool()
+	require.NoError(t, err)
+	chunks, err := execute(t, fresh, resourceArgs)
+
+	require.NoError(t, err)
+	require.EqualValues(t, 2, calls.Load())
+	require.Equal(t, "fresh", chunks[0].TypedResult.(*sdk.ReadResourceResult).Contents[0].Text)
+}
+
+func TestRouteDirectResourceCache(t *testing.T) {
+	old := `{"resultType":"complete","ttlMs":60000,"contents":[{"uri":"resource://report","text":"direct"}]}`
+	imp, peer := auditPeer(t, false, resultRevision, old, resourceComplete)
+	tool, err := imp.ResourceTool()
+	require.NoError(t, err)
+	direct := func() {
+		r, e := imp.session.ReadResource(t.Context(), &sdk.ReadResourceParams{URI: auditResource})
+		require.NoError(t, e)
+		require.Equal(t, "direct", r.Contents[0].Text)
+	}
+	direct()
+
+	chunks, err := execute(t, tool, resourceArgs)
+	direct()
+
+	require.NoError(t, err)
+	require.EqualValues(t, 2, peer.calls.Load())
+	require.Equal(t, "ok", chunks[0].TypedResult.(*sdk.ReadResourceResult).Contents[0].Text)
+	<-peer.params
+	wire := string(<-peer.params)
+	require.NotContains(t, wire, "inputResponses")
+	require.NotContains(t, wire, "requestState")
+}
