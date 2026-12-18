@@ -1,6 +1,11 @@
 package openapi
 
-import "strings"
+import (
+	"net/url"
+	"strings"
+
+	"github.com/go-openapi/jsonpointer"
+)
 
 const (
 	additionalPropertiesKeyword = "additionalProperties"
@@ -110,9 +115,17 @@ func (kind refKind) fields() []refField {
 	return nil
 }
 
-// Collect edges once per component, even outside the operation filter.
+type componentRef struct {
+	pointer string
+	kind    refKind
+}
+
+// Seed the work list from every operation and component. Only references
+// are graph vertices. A pointer into a sibling property is not a back edge
+// to the entire containing component.
 func checkReferences(source map[string]any) error {
-	if err := collectEntries(source["paths"], refPath, true, nil); err != nil {
+	var refs []componentRef
+	if err := collectEntries(source["paths"], refPath, true, &refs); err != nil {
 		return err
 	}
 	componentKinds := map[string]refKind{
@@ -121,21 +134,59 @@ func checkReferences(source map[string]any) error {
 		examplesKeyword: refLeaf, "links": refLeaf, "securitySchemes": refLeaf,
 	}
 
-	edges := map[string][]string{}
 	components := object(source["components"])
 	for category, kind := range componentKinds {
-		for name, value := range object(components[category]) {
-			var refs []string
-			if err := collectReferences(value, kind, &refs); err != nil {
-				return err
-			}
-			edges["#/components/"+category+"/"+name] = refs
+		if err := collectEntries(components[category], kind, false, &refs); err != nil {
+			return err
 		}
+	}
+	return checkTargets(source, refs)
+}
+
+func checkTargets(source map[string]any, refs []componentRef) error {
+	edges := map[string][]string{}
+	kinds := map[string]refKind{}
+	for len(refs) > 0 {
+		ref := refs[0]
+		refs = refs[1:]
+		if kind, seen := kinds[ref.pointer]; seen {
+			if ref.kind != kind {
+				return unsupported("inconsistent reference kinds")
+			}
+			continue
+		}
+		kinds[ref.pointer] = ref.kind
+		value, err := referenceTarget(source, ref.pointer)
+		if err != nil {
+			return err
+		}
+		var children []componentRef
+		if err = collectReferences(value, ref.kind, &children); err != nil {
+			return err
+		}
+		targets := make([]string, len(children))
+		for i, child := range children {
+			targets[i] = child.pointer
+		}
+		edges[ref.pointer] = targets
+		refs = append(refs, children...)
 	}
 	return checkComponentGraph(edges)
 }
 
-func collectEntries(value any, kind refKind, extensions bool, refs *[]string) error {
+func referenceTarget(source map[string]any, fragment string) (any, error) {
+	pointer, err := jsonpointer.New(strings.TrimPrefix(fragment, "#"))
+	if err != nil {
+		return nil, unsupported("invalid component pointer")
+	}
+	target, _, err := pointer.Get(source)
+	if err != nil || object(target) == nil {
+		return nil, unsupported("unresolved component " + fragment)
+	}
+	return target, nil
+}
+
+func collectEntries(value any, kind refKind, extensions bool, refs *[]componentRef) error {
 	for key, child := range object(value) {
 		if extensions && strings.HasPrefix(key, "x-") {
 			continue
@@ -147,7 +198,7 @@ func collectEntries(value any, kind refKind, extensions bool, refs *[]string) er
 	return nil
 }
 
-func collectReferences(value any, kind refKind, refs *[]string) error {
+func collectReferences(value any, kind refKind, refs *[]componentRef) error {
 	node := object(value)
 	if node == nil {
 		return nil
@@ -156,13 +207,11 @@ func collectReferences(value any, kind refKind, refs *[]string) error {
 		if len(node) != 1 {
 			return unsupported("component references cannot have sibling fields")
 		}
-		pointer := stringValue(ref)
-		if !strings.HasPrefix(pointer, "#/components/") {
+		pointer, err := url.PathUnescape(stringValue(ref))
+		if err != nil || !strings.HasPrefix(pointer, "#/components/") {
 			return unsupported("external or non-component reference " + pointer)
 		}
-		if refs != nil {
-			*refs = append(*refs, pointer)
-		}
+		*refs = append(*refs, componentRef{pointer: pointer, kind: kind})
 		return nil
 	}
 	if kind == refCallback {
@@ -178,7 +227,7 @@ func collectReferences(value any, kind refKind, refs *[]string) error {
 	return nil
 }
 
-func (f refField) collect(value any, refs *[]string) error {
+func (f refField) collect(value any, refs *[]componentRef) error {
 	switch f.shape {
 	case namedRefs, extensibleRefs:
 		return collectEntries(value, f.kind, f.shape == extensibleRefs, refs)
@@ -208,9 +257,6 @@ func checkComponentGraph(edges map[string][]string) error {
 			leaves = append(leaves, name)
 		}
 		for _, ref := range refs {
-			if _, ok := edges[ref]; !ok {
-				return unsupported("unresolved component " + ref)
-			}
 			parents[ref] = append(parents[ref], name)
 		}
 	}

@@ -31,3 +31,9 @@ even outside selected operations. Literal data in defaults, enum values and
 examples is never followed as a reference. The same applies to Link
 parameters and requestBody and to extension payloads in Paths and Responses.
 Property and component names that start with x- still identify real entries. See [the dialect decision](dialect.md).
+
+During validation a local JSON Pointer can reach a nested object, for example
+a property referenced from a 400 response. The error response can be inline
+or a reusable component. The executable projection still accepts references
+only to whole components of the expected kind. Give a nested input or success
+schema its own name under components.schemas before referencing it.

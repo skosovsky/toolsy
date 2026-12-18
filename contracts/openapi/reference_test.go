@@ -138,3 +138,33 @@ func TestReferenceMetadata(t *testing.T) {
 		})
 	}
 }
+
+func TestReferenceNestedTargets(t *testing.T) {
+	// Arrange. Moving an error response to components must preserve the catalog.
+	const nested = `{"$ref":"#/components/schemas/B/properties/id"}`
+	const bad = `{"description":"bad","content":{"application/json":{"schema":` + nested + `}}}`
+	const paths = `{"/a":{"get":{"responses":{"204":{"description":"ok"},"400":%s}}}}`
+	const components = `{"schemas":{"B":{"type":"object","properties":{"id":%s,"copy":` + nested + `}},"A":` + nested + `},"responses":{"Bad":%s}}`
+	for _, tc := range []struct {
+		name, response, definition, id string
+		allowed                        bool
+	}{
+		{"inline", bad, `{"description":"unused"}`, `{"type":"integer"}`, true},
+		{"component", `{"$ref":"#/components/responses/Bad"}`, bad, `{"type":"integer"}`, true},
+		{"cycle", bad, `{"description":"unused"}`, nested, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			spec := fixtureSpec(fmt.Sprintf(paths, tc.response), fmt.Sprintf(components, tc.id, tc.definition))
+			// Act.
+			tools, err := discoverFixture(t, spec, nil)
+			// Assert.
+			if tc.allowed {
+				if err != nil || len(tools) != 1 {
+					t.Fatalf("tools=%d err=%v", len(tools), err)
+				}
+			} else if _, ok := errors.AsType[*UnsupportedError](err); !ok || len(tools) != 0 {
+				t.Fatalf("cycle: tools=%d err=%v", len(tools), err)
+			}
+		})
+	}
+}
