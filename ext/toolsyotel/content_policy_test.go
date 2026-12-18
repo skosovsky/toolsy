@@ -149,7 +149,7 @@ func assertCapturedByteCap(t *testing.T, span sdktrace.ReadOnlySpan, limit int) 
 			strings.Contains(key, "result") ||
 			strings.Contains(key, "error") ||
 			strings.Contains(key, "text") ||
-			strings.HasPrefix(key, "exception.") {
+			key == "exception.message" {
 			require.LessOrEqual(t, len(value), limit)
 			require.True(t, utf8.ValidString(value))
 		}
@@ -267,4 +267,68 @@ func TestCapturePreservesBrokenDiagnostic(t *testing.T) {
 	require.Same(t, failure, err)
 	require.Len(t, rec.Ended(), 1)
 	require.NotContains(t, spanContent(rec.Ended()[0]), "AUDIT_MARKER")
+}
+
+func TestExceptionCategoryIsMetadata(t *testing.T) {
+	for _, path := range []string{"hard", "panic"} {
+		for _, capture := range []bool{false, true} {
+			// Arrange.
+			tp, rec := newSpanRecorder()
+			t.Cleanup(func() { _ = tp.Shutdown(context.Background()) })
+			opts := []Option{WithTracerProvider(tp), WithMaxPayloadSize(1), WithContentCapture(capture)}
+			want := "error"
+			if path == "panic" {
+				want = "panic"
+			}
+			// Act.
+			executeContentPolicyPath(t, path, "text", contentPolicyTool(path, "text"), opts)
+			// Assert.
+			require.Len(t, rec.Ended(), 1)
+			events := rec.Ended()[0].Events()
+			require.Len(t, events, 1)
+			require.Equal(t, "exception", events[0].Name)
+			require.Equal(t, "exception.type", string(events[0].Attributes[0].Key))
+			require.Equal(t, want, events[0].Attributes[0].Value.AsString())
+			assertCapturedByteCap(t, rec.Ended()[0], 1)
+		}
+	}
+}
+
+func TestSkippedBinaryDoesNotReachRedactor(t *testing.T) {
+	// Arrange.
+	tp, rec := newSpanRecorder()
+	t.Cleanup(func() { _ = tp.Shutdown(context.Background()) })
+	tool := &stubTool{
+		manifest: toolsy.ToolManifest{Name: "binary"},
+		execute: func(_ context.Context, _ *toolsy.RunEnv, _ toolsy.ToolInput, yield func(toolsy.Chunk) error) error {
+			return yield(
+				toolsy.Chunk{Event: toolsy.EventResult, MimeType: toolsy.MimeTypeOctetStream, Data: []byte{0xff}},
+			)
+		},
+	}
+	var calls int
+	wrapped := WithTracing(
+		WithTracerProvider(tp),
+		WithContentCapture(true),
+		WithContentRedactor(func(kind ContentKind, text string) string {
+			if kind == ContentOutput {
+				calls++
+				return "[empty]"
+			}
+			return text
+		}),
+	)(
+		tool,
+	)
+	// Act.
+	err := wrapped.Execute(
+		t.Context(),
+		toolsy.NewRunEnv(nil),
+		toolsy.ToolInput{},
+		func(toolsy.Chunk) error { return nil },
+	)
+	// Assert.
+	require.NoError(t, err)
+	require.Zero(t, calls)
+	require.NotContains(t, spanContent(rec.Ended()[0]), "[empty]")
 }

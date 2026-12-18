@@ -695,3 +695,33 @@ func displayValue(t *testing.T, v attribute.Value) string {
 	require.Equal(t, attribute.STRING, kv[0].Value.Type())
 	return kv[0].Value.AsString()
 }
+
+func TestAbortDiagnosticCannotHideFailure(t *testing.T) {
+	for _, cause := range []error{
+		&toolsy.OperationOutcomeError{Cause: toolsy.ErrStreamAborted, DispatchInvoked: true},
+		toolsy.NewInternalError(&toolsy.ResultContractError{Kind: "postcondition", Cause: toolsy.ErrStreamAborted}),
+		&toolsy.ToolError{Code: toolsy.CodePolicyDenied, Err: toolsy.ErrStreamAborted},
+	} {
+		// Arrange.
+		tp, rec := newSpanRecorder()
+		t.Cleanup(func() { _ = tp.Shutdown(context.Background()) })
+		tool := &stubTool{
+			manifest: toolsy.ToolManifest{Name: "abort"},
+			execute:  func(context.Context, *toolsy.RunEnv, toolsy.ToolInput, func(toolsy.Chunk) error) error { return cause },
+		}
+		wrapped := WithTracing(WithTracerProvider(tp))(tool)
+		// Act.
+		err := wrapped.Execute(
+			t.Context(),
+			toolsy.NewRunEnv(nil),
+			toolsy.ToolInput{},
+			func(toolsy.Chunk) error { return nil },
+		)
+		// Assert.
+		require.ErrorIs(t, err, cause)
+		require.Len(t, rec.Ended(), 1)
+		span := rec.Ended()[0]
+		assert.Equal(t, codes.Error, span.Status().Code)
+		assert.False(t, hasAttrKey(span, "toolsy.tool.stream_aborted"))
+	}
+}

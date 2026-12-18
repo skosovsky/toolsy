@@ -96,12 +96,9 @@ func (a *payloadAccumulator) String() string {
 	return a.builder.String()
 }
 
-func chunkPayloadText(c toolsy.Chunk) string {
-	if len(c.Data) == 0 {
-		return ""
-	}
+func chunkPayloadText(c toolsy.Chunk) (string, bool) {
 	if c.MimeType != toolsy.MimeTypeText && !utf8.Valid(c.Data) {
-		return ""
+		return "", false
 	}
-	return string(c.Data)
+	return string(c.Data), true
 }

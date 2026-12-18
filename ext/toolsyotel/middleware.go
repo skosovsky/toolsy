@@ -2,7 +2,6 @@ package toolsyotel
 
 import (
 	"context"
-	"errors"
 	"sync"
 
 	"go.opentelemetry.io/otel"
@@ -17,7 +16,7 @@ import (
 const instrumentationName = "github.com/skosovsky/toolsy/ext/toolsyotel"
 
 // WithTracing returns middleware that emits one span per tool execution.
-// Span status is left neutral for control-plane errors and toolsy.ErrStreamAborted.
+// Span status is left neutral for control-plane errors and consumer aborts classified by toolsy.IsStreamAbort.
 func WithTracing(opts ...Option) toolsy.Middleware {
 	cfg := defaultConfig()
 	cfg.tracerProvider = otel.GetTracerProvider()
@@ -159,7 +158,7 @@ func (t *tracingTool) applySpanStatusFromExec(
 	case toolsy.IsControlError(execErr):
 		span.SetAttributes(attribute.Bool("toolsy.tool.control_signal", true))
 		span.AddEvent("tool.control")
-	case errors.Is(execErr, toolsy.ErrStreamAborted):
+	case toolsy.IsStreamAbort(execErr):
 		span.SetAttributes(attribute.Bool("toolsy.tool.stream_aborted", true))
 		span.AddEvent("tool.stream_aborted")
 	default:
@@ -188,8 +187,8 @@ func (t *tracingTool) wrapYield(
 		if t.cfg.contentCapture {
 			if c.IsError {
 				text = t.cfg.redacted(ContentError, toolsy.ErrorChunkSummaryText(c, nil))
-			} else {
-				text = t.cfg.redacted(ContentOutput, chunkPayloadText(c))
+			} else if part, ok := chunkPayloadText(c); ok {
+				text = t.cfg.redacted(ContentOutput, part)
 			}
 		}
 		if c.IsError {
@@ -273,7 +272,7 @@ var _ toolsy.Tool = (*tracingTool)(nil)
 // text into exception.message regardless of the capture policy.
 func (c config) recordFailure(span trace.Span, text string, kind ContentKind, status string) {
 	attrs := []attribute.KeyValue{
-		attribute.String("exception.type", truncatePayload(string(kind), c.effectiveMaxPayloadSize())),
+		attribute.String("exception.type", string(kind)),
 	}
 	if c.contentCapture {
 		attrs = append(attrs, attribute.String("exception.message", text))

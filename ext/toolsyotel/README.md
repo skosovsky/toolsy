@@ -35,8 +35,9 @@ Use `WithTracing` in the registry builder to emit one span per tool call.
 The default mapping includes `gen_ai.provider.name=unknown` for local execution, `gen_ai.tool.name`,
 `gen_ai.operation.name=execute_tool`, and `gen_ai.tool.call.id` when supplied.
 Content capture is **off by default**, including error/panic messages, exception
-attributes and status descriptions. Status descriptions are fixed. `exception.type` contains a bounded category
-(`error` or `panic`). Go type strings can contain caller-controlled tags.
+attributes and status descriptions. Status descriptions are fixed. `exception.type` contains a fixed category
+(`error` or `panic`). Payload caps apply only to content, never these labels.
+Go type strings can contain caller-controlled tags.
 Tool names/call IDs are host-provided metadata; do not put secrets in them.
 
 ```go
@@ -63,7 +64,9 @@ Framework-specific fields use the `toolsy.tool.*` namespace. With capture enable
 
 `toolsy.tool.soft_error`, `toolsy.tool.control_signal` and
 `toolsy.tool.stream_aborted` are content-free flags. Soft/hard errors set error
-status; control signals and stream aborts retain neutral status. Panic values are
+status; control signals and consumer aborts retain neutral status.
+`toolsy.IsStreamAbort` follows registry precedence. A nested abort diagnostic
+cannot hide an access denial, failed result contract or uncertain outcome. Panic values are
 re-thrown unchanged after the span ends. A panic does not finalize output/result;
 input and an opted-in exception message may already have been captured.
 
