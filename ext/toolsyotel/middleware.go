@@ -25,7 +25,10 @@ func WithTracing(opts ...Option) toolsy.Middleware {
 	for _, opt := range opts {
 		opt(&cfg)
 	}
-	tracer := cfg.tracerProvider.Tracer(instrumentationName)
+	tracer := cfg.tracerProvider.Tracer(instrumentationName,
+		trace.WithSchemaURL("https://opentelemetry.io/schemas/semconv-genai-dev/0.1.0-dev"),
+		trace.WithInstrumentationVersion("semconv-genai-0.1.0+toolsy-v1"),
+	)
 
 	return func(next toolsy.Tool) toolsy.Tool {
 		return &tracingTool{
@@ -110,6 +113,8 @@ func (t *tracingTool) spanStartAttributes(
 ) []attribute.KeyValue {
 	attrs := []attribute.KeyValue{
 		attribute.String("gen_ai.tool.name", toolName),
+		// A local execution does not identify a model provider.
+		attribute.String("gen_ai.provider.name", "unknown"),
 		attribute.String("gen_ai.operation.name", "execute_tool"),
 	}
 	if t.cfg.langfuseCompatibility {
@@ -122,7 +127,7 @@ func (t *tracingTool) spanStartAttributes(
 		return attrs
 	}
 	argsText := t.cfg.captured(ContentInput, string(input.ArgsJSON))
-	attrs = append(attrs, attribute.String("gen_ai.tool.call.arguments", argsText))
+	attrs = append(attrs, attribute.Map("gen_ai.tool.call.arguments", attribute.String("metry.value", argsText)))
 	if t.cfg.langfuseCompatibility {
 		attrs = append(attrs, attribute.String("langfuse.observation.input", argsText))
 	}
@@ -162,13 +167,21 @@ func (t *tracingTool) applySpanStatusFromExec(span trace.Span, execErr error, ha
 }
 
 func (t *tracingTool) wrapYield(
+	span trace.Span,
 	yield func(toolsy.Chunk) error,
 	soft *softErrorState,
 	outAcc *payloadAccumulator,
 ) func(toolsy.Chunk) error {
 	return func(c toolsy.Chunk) error {
+		var source string
+		if c.Event == toolsy.EventResult && c.Envelope != nil {
+			source, _ = c.Envelope.Metadata[toolsy.ReplaySourceMetadata].(string)
+		}
 		if err := yield(c); err != nil {
 			return err
+		}
+		if source == toolsy.ReplaySourceCache || source == toolsy.ReplaySourceOperation {
+			span.SetAttributes(attribute.String(toolsy.ReplaySourceMetadata, source))
 		}
 		var text string
 		if t.cfg.contentCapture {
@@ -203,7 +216,7 @@ func (t *tracingTool) Execute(
 
 	ctx, span := t.tracer.Start(
 		ctx,
-		"tool.execute."+toolName,
+		"execute_tool "+toolName,
 		trace.WithAttributes(t.spanStartAttributes(toolName, input)...),
 	)
 	var execErr error
@@ -219,7 +232,7 @@ func (t *tracingTool) Execute(
 		span.End()
 	}()
 
-	execErr = t.next.Execute(ctx, run, input, t.wrapYield(yield, &soft, outAcc))
+	execErr = t.next.Execute(ctx, run, input, t.wrapYield(span, yield, &soft, outAcc))
 	return execErr
 }
 
@@ -241,7 +254,7 @@ func (t *tracingTool) setOutputAttributes(
 		output = outAcc.String()
 		attrs = append(attrs, attribute.String("toolsy.tool.output", output))
 		if !hasSoftError {
-			attrs = append(attrs, attribute.String("gen_ai.tool.call.result", output))
+			attrs = append(attrs, attribute.Map("gen_ai.tool.call.result", attribute.String("metry.value", output)))
 		}
 	}
 	if t.cfg.langfuseCompatibility {

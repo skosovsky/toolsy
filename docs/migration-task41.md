@@ -773,6 +773,10 @@ See the [remote adapter interruption contract](../agents/README.md).
 
 ## D25 — vendor-neutral telemetry and explicit Langfuse mapping
 
+v0.21.0 changes the span name to `execute_tool <name>`. Read captured
+`gen_ai.tool.call.arguments` and `gen_ai.tool.call.result` as Maps containing
+a `metry.value` string. See the [scope and query migration](../ext/toolsyotel/README.md#migration-and-wrappers).
+
 `ext/toolsyotel.WithTracing` no longer emits `langfuse.*` attributes by default.
 Add `WithLangfuseCompatibility(true)` for the vendor type/input/output mapping;
 this flag does **not** enable content capture. Arguments, delivered chunks, errors,

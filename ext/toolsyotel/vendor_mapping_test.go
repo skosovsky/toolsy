@@ -141,6 +141,9 @@ func checkChunkRedactionBoundary(t *testing.T, secret string, omitWholeChunk, ve
 	require.Equal(t, 2, outputCalls)
 	output, ok := attrValue(rec.Ended()[0], "toolsy.tool.output")
 	require.True(t, ok)
+	result, ok := attrValue(rec.Ended()[0], "gen_ai.tool.call.result")
+	require.True(t, ok)
+	require.Equal(t, output.AsString(), displayValue(t, result))
 	if omitWholeChunk {
 		require.NotContains(t, spanContent(rec.Ended()[0]), secret)
 	} else {
@@ -174,8 +177,73 @@ func TestVendorMappingInvalidUTF8Redactor(t *testing.T) {
 				assertCapturedByteCap(t, rec.Ended()[0], 3)
 				args, ok := attrValue(rec.Ended()[0], "gen_ai.tool.call.arguments")
 				require.True(t, ok)
-				require.Equal(t, "\uFFFD", args.AsString())
+				require.Equal(t, "\uFFFD", displayValue(t, args))
 			})
 		}
+	}
+}
+
+func TestSplitMarkerSafeConfigurations(t *testing.T) {
+	const marker = "AUDIT_MARKER"
+	for _, vendor := range []bool{false, true} {
+		for _, capture := range []bool{false, true} {
+			t.Run(fmt.Sprintf("vendor=%t/capture=%t", vendor, capture), func(t *testing.T) {
+				checkSafeSplit(t, marker, vendor, capture)
+			})
+		}
+	}
+}
+
+func checkSafeSplit(t *testing.T, marker string, vendor, capture bool) {
+	t.Helper()
+	// Arrange. Sanitize the whole response before splitting when capture is on.
+	tp, rec := newSpanRecorder()
+	t.Cleanup(func() { _ = tp.Shutdown(context.Background()) })
+	response := marker
+	if capture {
+		response = strings.ReplaceAll(response, marker, "界界界")
+	}
+	tool := &stubTool{
+		manifest: toolsy.ToolManifest{Name: "safe"},
+		execute: func(_ context.Context, _ *toolsy.RunEnv, _ toolsy.ToolInput, yield func(toolsy.Chunk) error) error {
+			for _, part := range []string{response[:6], response[6:]} {
+				if err := yield(
+					toolsy.Chunk{Data: []byte(part), MimeType: toolsy.MimeTypeText},
+				); err != nil {
+					return err
+				}
+			}
+			return nil
+		},
+	}
+	wrapped := WithTracing(
+		WithTracerProvider(tp),
+		WithContentCapture(capture),
+		WithLangfuseCompatibility(vendor),
+		WithMaxPayloadSize(8),
+	)(
+		tool,
+	)
+	// Act.
+	err := wrapped.Execute(
+		t.Context(),
+		toolsy.NewRunEnv(nil),
+		toolsy.ToolInput{},
+		func(toolsy.Chunk) error { return nil },
+	)
+	// Assert.
+	require.NoError(t, err)
+	require.Len(t, rec.Ended(), 1)
+	span := rec.Ended()[0]
+	require.NotContains(t, spanContent(span), marker)
+	result, ok := attrValue(span, "gen_ai.tool.call.result")
+	require.Equal(t, capture, ok)
+	if capture {
+		require.Equal(t, "界界", displayValue(t, result))
+	}
+	mapped, ok := attrValue(span, "langfuse.observation.output")
+	require.Equal(t, capture && vendor, ok)
+	if ok {
+		require.Equal(t, "界界", mapped.AsString())
 	}
 }

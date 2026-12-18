@@ -86,7 +86,16 @@ func TestWithTracing_SetsSpanNameAndAttributes(t *testing.T) {
 	spans := rec.Ended()
 	require.Len(t, spans, 1)
 	span := spans[0]
-	assert.Equal(t, "tool.execute.weather", span.Name())
+	assert.Equal(t, "execute_tool weather", span.Name())
+	assert.Equal(
+		t,
+		"https://opentelemetry.io/schemas/semconv-genai-dev/0.1.0-dev",
+		span.InstrumentationScope().SchemaURL,
+	)
+	assert.Equal(t, instrumentationName, span.InstrumentationScope().Name)
+	provider, ok := attrValue(span, "gen_ai.provider.name")
+	require.True(t, ok)
+	assert.Equal(t, "unknown", provider.AsString())
 	assert.Equal(t, codes.Unset, span.Status().Code)
 
 	toolName, ok := attrValue(span, "gen_ai.tool.name")
@@ -435,7 +444,7 @@ func TestMiddleware_ContentCapture_Enabled(t *testing.T) {
 
 	arguments, ok := attrValue(span, "gen_ai.tool.call.arguments")
 	require.True(t, ok)
-	assert.Equal(t, string(args), arguments.AsString())
+	assert.Equal(t, string(args), displayValue(t, arguments))
 
 	output, ok := attrValue(span, "langfuse.observation.output")
 	require.True(t, ok)
@@ -443,7 +452,7 @@ func TestMiddleware_ContentCapture_Enabled(t *testing.T) {
 
 	result, ok := attrValue(span, "gen_ai.tool.call.result")
 	require.True(t, ok)
-	assert.Equal(t, "part-1part-2", result.AsString())
+	assert.Equal(t, "part-1part-2", displayValue(t, result))
 }
 
 func TestMiddleware_ContentCapture_Truncation(t *testing.T) {
@@ -560,7 +569,7 @@ func TestWithTracing_AsyncToolViaRegistry_SpanEndsAfterBackground(t *testing.T) 
 	require.Eventually(t, func() bool { return len(rec.Ended()) == 1 }, time.Second, 10*time.Millisecond)
 
 	span := rec.Ended()[0]
-	assert.Equal(t, "tool.execute.async_traced", span.Name())
+	assert.Equal(t, "execute_tool async_traced", span.Name())
 }
 
 func TestWithTracing_NestedAsyncTool_FailsRegistryBuild(t *testing.T) {
@@ -675,4 +684,14 @@ func TestTracingAdmissionLimit(t *testing.T) {
 	require.NoError(t, limit)
 	require.ErrorIs(t, excess, toolsy.ErrInputAdmissionUnsupported)
 	require.ErrorIs(t, methodErr, toolsy.ErrInputAdmissionUnsupported)
+}
+
+func displayValue(t *testing.T, v attribute.Value) string {
+	t.Helper()
+	require.Equal(t, attribute.MAP, v.Type())
+	kv := v.AsMap()
+	require.Len(t, kv, 1)
+	require.Equal(t, attribute.Key("metry.value"), kv[0].Key)
+	require.Equal(t, attribute.STRING, kv[0].Value.Type())
+	return kv[0].Value.AsString()
 }

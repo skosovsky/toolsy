@@ -53,3 +53,13 @@ func TestPayloadLimits_ExactBytesWithMultibyteAndTinyBudgets(t *testing.T) {
 		assert.True(t, utf8.ValidString(acc.String()))
 	}
 }
+
+func TestLargeBudgetDoesNotReserveEntireLimit(t *testing.T) {
+	// Arrange.
+	const maxInt = int(^uint(0) >> 1)
+	// Act.
+	acc := newPayloadAccumulator(maxInt)
+	acc.append("界")
+	// Assert.
+	assert.Equal(t, "界", acc.String())
+}

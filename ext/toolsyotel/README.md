@@ -3,10 +3,36 @@
 `toolsyotel` is an optional OpenTelemetry middleware module for `toolsy`.
 It has no Langfuse SDK or exporter dependency.
 
+## Host contract for v0.21.0
+
+Install WithTracing once per tool call. Use the host TracerProvider
+and pass the caller context through the registry. A replayed journal receipt
+has its own call span with `toolsy.replay_source=completed_operation`.
+A cache hit uses `result_cache`. These reflect the delivered result metadata.
+Count effects using journal state, never by counting call spans or trusting
+telemetry for authorization. Use a separate client
+and scope for each host boundary. Supply only safe, bounded names and CallIDs.
+The host owns filtering (including HTTP query strings before export), exporters,
+queues, bounded export deadlines, error handling, flush and shutdown. Use a
+batch processor with a finite queue and a context-aware exporter. A synchronous
+or uncooperative exporter can block application code. Do not retry an operation
+because its telemetry was lost. Never wrap the same call in a second tool span.
+
+This adapter implements the local execute_tool subset of
+`metry.genai.semconv.0.1.0.v1`, pinned GenAI schema
+`https://opentelemetry.io/schemas/semconv-genai-dev/0.1.0-dev`.
+Use INTERNAL `execute_tool <name>` and Map arguments and
+successful result. Read scalar display strings inside `metry.value` after
+host redaction and byte capping. Keep the instrumentation scope distinct from
+`metry/genai`. The host owns resource schema. No duplicate duration histogram
+or token counters are recorded. Keep content capture off for sensitive data
+even with Langfuse enabled. The byte cap limits each display value, excluding
+attribute keys, Map and OTLP framing.
+
 ## Tool execution tracing
 
 Use `WithTracing` in the registry builder to emit one span per tool call.
-The default mapping is vendor-neutral: `gen_ai.tool.name`,
+The default mapping includes `gen_ai.provider.name=unknown` for local execution, `gen_ai.tool.name`,
 `gen_ai.operation.name=execute_tool`, and `gen_ai.tool.call.id` when supplied.
 Content capture is **off by default**, including error/panic messages, exception
 attributes and status descriptions. Fixed statuses and exception types remain.
@@ -27,9 +53,9 @@ Framework-specific fields use the `toolsy.tool.*` namespace. With capture enable
 
 | Attribute | Meaning |
 |---|---|
-| `gen_ai.tool.call.arguments` | Captured input |
+| `gen_ai.tool.call.arguments` | Map with one string leaf `metry.value` for captured input |
 | `toolsy.tool.output` | Concatenated successfully delivered chunks when Execute returns nil |
-| `gen_ai.tool.call.result` | Same captured output only when Execute returns nil without a soft error chunk |
+| `gen_ai.tool.call.result` | Map with the same display string at `metry.value` only when Execute returns nil without a soft error chunk |
 | `toolsy.tool.error` | Captured Execute error, including control/stream-abort error text |
 | `toolsy.tool.soft_error_text` | Last nonempty captured soft error summary |
 | `exception.message` | Captured hard error or panic diagnostic |
@@ -89,6 +115,21 @@ provide a stateful whole-stream sanitizer, universal detector or scheduling laye
 Host authentication and secret classification remain outside it.
 
 ## Migration and wrappers
+
+For v0.21.0 replace span filters on `tool.execute.<name>` with
+`execute_tool <name>`. Filter on scope `github.com/skosovsky/toolsy/ext/toolsyotel`
+(version `semconv-genai-0.1.0+toolsy-v1`). Panels restricted to the metry
+scope will not select these spans. Switch both arguments and result queries
+from string lookup to OTLP KeyValueList lookup at `metry.value`. Even JSON-looking
+display text stays opaque. It may be redacted or incomplete. This corresponds
+to encoding a scalar string in the metry profile, not projecting native object
+keys. Langfuse fields remain strings. No second copy at the old type is emitted.
+See the [executable example](example_test.go).
+
+In a shared host with SDK 1.48 and otelhttp 0.73, verify resource schema
+merging and query filtering at every exporter. The local probe passed with
+metry aacd959. The earlier db181a8 combination failed both checks.
+Toolsy does not import metry or install HTTP filters.
 
 D25 removes default Langfuse attributes. Opt into the vendor flag if dashboards
 need that mapping. Update old `gen_ai.tool.call_id` queries to

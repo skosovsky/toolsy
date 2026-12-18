@@ -47,14 +47,12 @@ type payloadAccumulator struct {
 }
 
 func newPayloadAccumulator(maxSize int) *payloadAccumulator {
-	a := &payloadAccumulator{
+	return &payloadAccumulator{
 		mu:        sync.Mutex{},
 		builder:   strings.Builder{},
 		maxSize:   maxSize,
 		truncated: false,
 	}
-	a.builder.Grow(maxSize + len(payloadTruncatedSuffix))
-	return a
 }
 
 func (a *payloadAccumulator) append(part string) {
@@ -84,7 +82,10 @@ func (a *payloadAccumulator) writeSuffixLocked() {
 		return
 	}
 	a.truncated = true
-	bounded := truncatePayload(a.builder.String()+payloadTruncatedSuffix, a.maxSize)
+	if a.maxSize < len(payloadTruncatedSuffix) {
+		return
+	}
+	bounded := utf8SafePrefix(a.builder.String(), a.maxSize-len(payloadTruncatedSuffix)) + payloadTruncatedSuffix
 	a.builder.Reset()
 	a.builder.WriteString(bounded)
 }

@@ -155,11 +155,61 @@ func assertCapturedByteCap(t *testing.T, span sdktrace.ReadOnlySpan, limit int) 
 		}
 	}
 	for _, attr := range span.Attributes() {
+		if attr.Key == "gen_ai.tool.call.arguments" || attr.Key == "gen_ai.tool.call.result" {
+			check(string(attr.Key), displayValue(t, attr.Value))
+			continue
+		}
 		check(string(attr.Key), attr.Value.AsString())
 	}
 	for _, ev := range span.Events() {
 		for _, attr := range ev.Attributes {
 			check(string(attr.Key), attr.Value.AsString())
+		}
+	}
+}
+
+func TestControlAndAbortNeverPublishResult(t *testing.T) {
+	const marker = "AUDIT_MARKER"
+	approval := &toolsy.PendingApprovalError{
+		Challenge: toolsy.ApprovalChallenge{DisplayJSON: []byte(`{"reason":"AUDIT_MARKER"}`)},
+	}
+	for _, cause := range []error{approval, fmt.Errorf("%w %s", toolsy.ErrStreamAborted, marker)} {
+		for _, capture := range []bool{false, true} {
+			// Arrange.
+			tp, rec := newSpanRecorder()
+			t.Cleanup(func() { _ = tp.Shutdown(context.Background()) })
+			tool := &stubTool{
+				manifest: toolsy.ToolManifest{Name: "stop"},
+				execute: func(_ context.Context, _ *toolsy.RunEnv, _ toolsy.ToolInput, yield func(toolsy.Chunk) error) error {
+					if err := yield(toolsy.Chunk{Data: []byte(marker), MimeType: toolsy.MimeTypeText}); err != nil {
+						return err
+					}
+					return cause
+				},
+			}
+			wrapped := WithTracing(
+				WithTracerProvider(tp),
+				WithContentCapture(capture),
+				WithLangfuseCompatibility(true),
+			)(
+				tool,
+			)
+			// Act.
+			err := wrapped.Execute(
+				t.Context(),
+				toolsy.NewRunEnv(nil),
+				toolsy.ToolInput{ArgsJSON: []byte(marker)},
+				func(toolsy.Chunk) error { return nil },
+			)
+			// Assert.
+			require.ErrorIs(t, err, cause)
+			require.Len(t, rec.Ended(), 1)
+			span := rec.Ended()[0]
+			require.False(t, hasAttrKey(span, "gen_ai.tool.call.result"))
+			require.False(t, hasAttrKey(span, "toolsy.tool.output"))
+			if !capture {
+				require.NotContains(t, spanContent(span), marker)
+			}
 		}
 	}
 }
