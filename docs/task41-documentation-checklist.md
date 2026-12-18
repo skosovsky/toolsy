@@ -66,22 +66,13 @@ inclusive buffered readers is documented separately, not mislabeled EOF proof.
 
 ## 4. MCP cancellation/discovery/aggregate limits
 
-[MCP module](../mcp/README.md) documents bounded per-frame/queue/optional-lifetime,
-aggregate discovery, typed full-snapshot authority publication and minimal custom
-transport facets. Manual pages do not publish authority; full discovery validates
-before publication. Cancellation retires invocation routes and closes owned IO
-without falsely closing a shared transport or releasing another call's permit.
-
-Evidence: [resource limits](../mcp/transport_resource_limits_test.go),
-[discovery limits](../mcp/tool_discovery_limits_test.go),
-[subscription retirement](../mcp/subscription_retirement_test.go),
-[custom pending abort](../mcp/custom_pending_abort_migration_test.go),
-[cancellation races](../mcp/transport_http_revision_test.go).
-TestFullToolDiscoveryBudgetsPreserveExistingAuthority,
-TestCustomPendingConsumerAbortCleansInvocationWithoutClosingTransport and
-TestStdioWriteQueueByteBudgetReleasesAcrossSixtyFourCancellationRaces
-exercise real library lifecycle with fixtures; they are not universal live remote
-protocol conformance or proof that hostile custom ports honor cancellation.
+The custom transport checks from task 41 predate the SDK adapter.
+For the [current MCP contract](../mcp/README.md), verify discovery budgets
+and sibling cancellation in [the adversarial tests](../mcp/sdk_adversarial_test.go).
+Check that cancelled discovery preserves the previous generation in
+[the boundary tests](../mcp/sdk_boundary_test.go). The host owns transport
+and session lifetime. These local fixtures establish no live service guarantee.
+See the [SDK migration](migration-mcp-sdk.md) for the historical mapping.
 
 ## 5. Sandbox outcomes/exact bytes/descendants/live scope
 

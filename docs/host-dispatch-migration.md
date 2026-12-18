@@ -1,5 +1,7 @@
 # Migrating host glue to full dispatch
 
+For the v0.20.9 to v0.21.0 cutover, follow the [migration checklist](releases/v0.21.0/NOTICE.md) before sharing state with a rebuilt worker.
+
 The `recipe.Profile` identity callback now includes activity. Custom tools must
 remove the Go-value parameter from `ExecutePrepared` as described in the
 [prepared execution contract](execution-contract.md). Fresh built-in producers reject

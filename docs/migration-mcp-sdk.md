@@ -1,9 +1,13 @@
 # Migrating toolsy/mcp to the official SDK
 
-This candidate intentionally breaks the former public MCP API. No deprecated
-aliases or compatibility protocol backend remain. Pin toolsy/core and this optional
-module together; source consumers before publication use explicit local replacements
-as in `mcp/testdata/consumer/go.mod`, with `GOWORK=off`.
+Published v0.20.9 already uses the official SDK. For the next upgrade see
+[the v0.21.0 checklist](releases/v0.21.0/NOTICE.md), including the new
+snapshot digest, rounds and result validation. Pin github.com/skosovsky/toolsy
+and github.com/skosovsky/toolsy/mcp to the same release. Use GOWORK=off
+when testing consumer resolution.
+
+The table below applies to applications still using the earlier custom client.
+The SDK adapter does not include that backend or aliases for it.
 
 | Former API family | Replacement |
 |---|---|

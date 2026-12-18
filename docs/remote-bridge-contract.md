@@ -27,27 +27,21 @@ provide durable tracking or completion of the delegated business operation.
 
 ## MCP trust and authentication
 
-The [MCP client](../mcp/README.md) keeps its pinned protocol and negotiated
-capability boundary. Source annotations remain untrusted descriptors. The
-optional typed host mapper supplies execution properties; these properties are
-not an authorization grant. Remote idempotency hints alone cannot activate
-ResultCache. Current host policy and current discovery generation protect both
-dispatch and cached delivery. Host identity types remain unrestricted.
-Generation checks reject stale proxies; the host's cache partition binds
-connection identity and dependency/discovery freshness for newly rediscovered
-proxies. The bridge does not automatically invalidate stored cache entries.
+The host owns its SDK session, credentials and transport. Use
+[ComposeClient and Install](../mcp/README.md#client-import) before connecting.
+Bind each session to its authenticated authority. Rebuild the registry after a
+generation change. Remote annotations are untrusted. ImportConfig.Classify
+selects execution properties and cannot grant access. Partition any result
+cache by authenticated source, permissions and snapshot. Recheck authorization
+on dispatch and delivery, even when discovery uses a cached SDK response.
 
-HTTP 401/403 exposes a bounded, narrow challenge projection for explicit host
-inspection. Error text and ordinary formatting/logging omit challenge values;
-no raw response body, credential header or full header map is copied. URLs in
-challenge DTOs remain untrusted hints, as described in the
-[auth contract](../mcp/docs/http-auth-challenges.md). Receiving one does not cause
-discovery requests, token refresh or effectful-request retries.
-
-The Client advertises only implemented capabilities. ExtensionRegistry stores
-explicit codecs; it does not enable an extension runtime. Unsupported features
-remain typed failures. OAuth lifecycle, elicitation UI, MCP Tasks runtime, A2A
-and persistent remote scheduling require a separate consumer-backed activation.
+With SDK OAuth enabled, a 401 or 403 can cause discovery, refresh or HTTP
+replay. Authenticate before invoking a handler. Treat challenges as untrusted.
+Keep original causes out of public messages. See the [OAuth contract](../mcp/README.md#http-oauth-and-identity-composition).
+On uncertain delivery reconcile with the original downstream key before
+considering another effect. Unsupported results, including Tasks, are
+[typed failures](../mcp/README.md#imported-result-contract). The host owns
+elicitation and any authorized manual continuation.
 
 ## Verification boundary
 

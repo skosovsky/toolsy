@@ -9,7 +9,9 @@ Go 1.27.5+ · [License](LICENSE)
 
 When upgrading, rebuild applications, workers and `toolsy-gen` with Go 1.27.5
 or later. Follow the [v0.21.0 migration checklist](docs/releases/v0.21.0/NOTICE.md)
-before restarting workers that share a journal.
+before restarting workers that share a journal. Stop writers before migrating
+a copy. Never open one journal with workers from both generations. For the
+new call signatures and error handling see the [upgrade table](docs/releases/v0.21.0/NOTICE.md#что-меняется).
 
 ## Quick start
 

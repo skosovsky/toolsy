@@ -1,5 +1,7 @@
 # Prepared execution boundary
 
+For the v0.20.9 to v0.21.0 cutover, follow the [migration checklist](releases/v0.21.0/NOTICE.md) before sharing state with a rebuilt worker.
+
 Tool builders validate and bind arguments and evaluate their typed policy before calling the execution profile. The profile receives a defensive snapshot and a handler continuation. Cache lookup, approval and operation claim happen at this boundary; no profile may replay data before current authorization. Registry authorizer/policy and Session RunPolicy remain outside and run on every call.
 
 The handler continuation uses the bound arguments captured by the builder, not arguments edited by a profile. Policy wrappers delegate to the innermost prepared boundary. Each binder runs once; wrapper validators and policies evaluate the final handler argument snapshot before the profile, including on replay and without a profile. Where argument types differ, the wrapper validates/decodes final canonical JSON into its own declared type; it does not authorize an earlier intermediate action. Opaque proof fields must be present in the final typed value if a policy needs them. Custom tools without a prepared boundary are rejected when registering a protected profile or constructing a policy wrapper. Profiles do not authenticate domain subjects or implement a scheduler.

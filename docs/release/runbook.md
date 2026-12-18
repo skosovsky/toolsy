@@ -1,5 +1,7 @@
 # Releasing toolsy
 
+For the v0.20.9 to v0.21.0 transition, check the [release notice](../releases/v0.21.0/NOTICE.md) against the selected tag and the prepared module graph before confirming publication.
+
 Use Bash, Git with `show-ref --exists`, Python 3.10+, GNU Make, Go, golangci-lint and govulncheck v1.11.0.
 Start on clean main. Preserve untracked work in the original repository and
 use a separate clone. Export GIT_ALLOW_PROTOCOL=https:file and append false

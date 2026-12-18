@@ -1,5 +1,7 @@
 # Task 41 API migration
 
+For the v0.20.9 to v0.21.0 cutover, follow the [migration checklist](releases/v0.21.0/NOTICE.md) before sharing state with a rebuilt worker.
+
 Current API references and installation/module alignment are indexed in
 [docs/README](README.md); runnable host recipes in [examples](../examples/README.md).
 

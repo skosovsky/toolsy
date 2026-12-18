@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+See the [v0.21.0 migration notice](docs/releases/v0.21.0/NOTICE.md).
+Empty permissions deny access. Approval and cache identity use final input
+bytes. Back up the previous journal before the offline migration. Rebuild
+MCP routes and validate stored rounds before allowing any delivery.
+
 - Build and rebuild applications with Go 1.27.5 or later. See the
   [verification matrix](docs/verification.md).
 - As of 2026-12-18 the optional [MCP adapter](mcp/README.md) uses the
