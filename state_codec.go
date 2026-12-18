@@ -351,15 +351,12 @@ func NewSessionSnapshotFromJSON(data []byte) (SessionSnapshot, error) {
 	var wire sessionSnapshotWire
 	if err := decodeSnapshotObject(
 		data,
-		map[string]any{"version": &wire.Version, "payload": &wire.Payload, "binding": (*storedBinding)(&wire.Binding)},
+		map[string]any{"version": &wire.Version, "payload": &wire.Payload, "binding": &wire.Binding},
 	); err != nil {
 		return SessionSnapshot{}, NewSnapshotHydrationError(
 			"invalid session snapshot",
 			fmt.Errorf("toolsy: invalid session snapshot: %w", err),
 		)
-	}
-	if err := wire.Binding.validateView(); err != nil {
-		return SessionSnapshot{}, NewSnapshotHydrationError("invalid session binding", err)
 	}
 	if wire.Version <= 0 {
 		return SessionSnapshot{}, NewSnapshotHydrationError(

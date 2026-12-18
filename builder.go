@@ -3,6 +3,7 @@ package toolsy
 import (
 	"context"
 	"encoding/json"
+	"encoding/json/jsontext"
 	"errors"
 	"fmt"
 
@@ -135,7 +136,7 @@ func generateOutputSchema[R any](cfg SchemaConfig) (map[string]any, error) {
 
 // deepCopySchemaFromMap returns a defensive deep copy of schemaMap for mutation (strict mode, strip IDs).
 func deepCopySchemaFromMap(schemaMap map[string]any) (map[string]any, error) {
-	data, err := json.Marshal(schemaMap)
+	data, err := marshalManifestJSON(schemaMap)
 	if err != nil {
 		return nil, fmt.Errorf("failed to deep copy schema map: %w", err)
 	}
@@ -300,6 +301,9 @@ func NewProxyTool(
 	}
 	if len(rawJSONSchema) == 0 {
 		return nil, errors.New("proxy schema must not be empty")
+	}
+	if !jsontext.Value(rawJSONSchema).IsValid(jsontext.AllowDuplicateNames(true)) {
+		return nil, errors.New("failed to parse proxy schema: invalid JSON or Unicode")
 	}
 	decoded, err := jsonschemax.Decode(rawJSONSchema)
 	if err != nil {

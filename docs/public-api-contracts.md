@@ -151,3 +151,10 @@ Policy IDs must be valid UTF-8. To keep the digest format unambiguous, raw
 NUL separators are forbidden in manifest name, description, version,
 completion policy, memory access mode, state slot key and state schema ID.
 Tags, schemas and permissions must encode losslessly as Unicode JSON.
+
+A standalone `SessionBinding` uses the same decoder as both bindings inside
+a checkpoint. Input and output schema maps are checked when first encoded.
+Proxy schema bytes must be valid Unicode JSON before normalization. A host
+that implements its own marshaler owns the fidelity of its returned JSON.
+The digest covers the emitted manifest. Use the standard Go 1.27.5 build
+with `encoding/json/v2` and `encoding/json/jsontext` enabled by default.

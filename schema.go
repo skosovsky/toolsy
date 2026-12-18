@@ -100,7 +100,7 @@ func generateSchemaWithRawDefault[T any](
 	if schema == nil {
 		return nil, nil, errNilSchema
 	}
-	data, err := json.Marshal(schema)
+	data, err := marshalManifestJSON(schema)
 	if err != nil {
 		return nil, nil, err
 	}

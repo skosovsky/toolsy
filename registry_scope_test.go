@@ -600,3 +600,64 @@ func TestBindingRejectsAmbiguousStateSchema(t *testing.T) {
 		require.Error(t, schemaErr)
 	}
 }
+
+func TestBindingStandaloneDecoder(t *testing.T) {
+	// Arrange.
+	reg, _ := payRegistry(t)
+	view, err := reg.View(RegistryViewSpec{ToolNames: reg.ToolNames()})
+	require.NoError(t, err)
+	session, err := view.NewSession()
+	require.NoError(t, err)
+	raw, err := json.Marshal(session.Binding())
+	require.NoError(t, err)
+	type host struct {
+		Binding SessionBinding `json:"binding"`
+	}
+	for _, prefix := range []string{`"extra":0,`, `"tool_names":null,`, `"TOOL_NAMES":null,`, `"policy_digest":"\ud800",`} {
+		// Act.
+		var value host
+		err = json.Unmarshal([]byte(`{"binding":{`+prefix+string(raw[1:])+"}"), &value)
+		// Assert.
+		require.Error(t, err)
+	}
+}
+
+func TestSchemaIdentityBeforeNormalization(t *testing.T) {
+	// Arrange.
+	invalid := string([]byte{0xff})
+	schema := map[string]any{"type": "object", "description": invalid}
+	handler := func(context.Context, *RunEnv, struct{}) (string, error) { return "ok", nil }
+	type description struct {
+		Text string `json:"description"`
+	}
+	type promoted struct{ description }
+	base, err := NewTool("pay", "pay", handler)
+	require.NoError(t, err)
+	wrapped := OverrideTool(
+		base,
+		WithNewParameters(map[string]any{"properties": map[string]any{"a": promoted{description{invalid}}}}),
+	)
+	reg := mustBuildRegistry(t, []Tool{wrapped})
+	// Act.
+	_, outputErr := NewTool("pay", "pay", handler, WithOutputSchema(schema))
+	_, proxyErr := NewProxyTool(
+		"pay",
+		"pay",
+		[]byte(`{"type":"object","description":"`+invalid+`"}`),
+		func(context.Context, *RunEnv, []byte, func(Chunk) error) error { return nil },
+	)
+	_, dynamicErr := NewDynamicToolFromSpec(
+		DynamicToolSpec{
+			Name:        "pay",
+			Description: "pay",
+			Schema:      MapSchemaProvider(schema),
+			Handler:     func(context.Context, *RunEnv, map[string]any, func(Chunk) error) error { return nil },
+		},
+	)
+	_, viewErr := reg.View(RegistryViewSpec{ToolNames: reg.ToolNames()})
+	// Assert.
+	require.Error(t, outputErr)
+	require.Error(t, proxyErr)
+	require.Error(t, dynamicErr)
+	require.Error(t, viewErr)
+}
