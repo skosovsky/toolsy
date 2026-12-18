@@ -45,8 +45,11 @@ func (e *Extractor[T]) Schema() map[string]any {
 }
 
 // ParseAndValidate deserializes argsJSON into T, runs Layer 1 (schema validation) and
-// Layer 2 (Validatable.Validate() if T implements it). Returns [ToolError] for invalid
-// JSON or validation failures so the caller can pass the message to the LLM for self-correction.
+// Layer 2 ([Validatable] on a defensive copy). Validate must only check the
+// decoded value. Normalize before parsing if the returned value must change.
+// Malformed JSON and invalid arguments produce a [ToolError]. Check interruption
+// and infrastructure errors separately. Cancellation can return a plain error.
+// Do not forward internal causes to the model.
 // Interface-valued numbers use [json.Number]; concrete numeric fields keep their type.
 // Duplicate keys, multiple documents, depth above 128 and over 100,000 value nodes
 // are rejected before schema validation and typed decoding.
