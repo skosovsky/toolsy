@@ -121,8 +121,14 @@ func formatToolErrorMessage(te *ToolError) string {
 	if reason == "" {
 		reason = strings.TrimSpace(te.Reason)
 	}
-	if (te.Code == CodePolicyDenied || te.Code == CodeCapabilityDenied) && !te.Retryable {
+	if accessDenial(te) != nil {
+		if te.Retryable {
+			return "Error executing tool: " + sanitizeErrorReason(reason) + ". Access denied. Retry later."
+		}
 		return "Error executing tool: " + sanitizeErrorReason(reason) + ". Access denied."
+	}
+	if malformed, ok := errors.AsType[malformedChunkError](te.Err); ok && te.Code == CodeInternal {
+		return "Error executing tool: " + sanitizeErrorReason(malformed.Error())
 	}
 	if ClientCorrectable(te.Code) {
 		if reason == "" {
@@ -239,6 +245,9 @@ func errorChunkLLMMessage(te *ToolError, err error) string {
 	if requiresOutcomeReconciliation(err) || requiresOutcomeReconciliation(te) {
 		return outcomeReconciliationMessage
 	}
+	if accessDenial(te) != nil {
+		return formatToolErrorMessage(te)
+	}
 	if te != nil && te.Code == CodeInternal && isContextInterrupt(te.Err) {
 		return formatExecutionError(unwrapInterruptErr(te))
 	}
@@ -295,9 +304,7 @@ func toolErrorWireSummaryText(data []byte) string {
 	if err := json.Unmarshal(data, &wire); err != nil {
 		return ""
 	}
-	if strings.Contains(wire.Reason, "malformed error chunk") {
-		return "Error executing tool: " + sanitizeErrorReason(wire.Reason) + ". Hint: Retry later or refine the query."
-	}
+
 	if wire.Message != "" {
 		return wire.Message
 	}
@@ -305,9 +312,7 @@ func toolErrorWireSummaryText(data []byte) string {
 	if err != nil {
 		return ""
 	}
-	if te.Code == CodeInternal && strings.Contains(te.Reason, "malformed error chunk") {
-		return sanitizeErrorReason(te.Reason)
-	}
+
 	if msg := errorChunkLLMMessage(te, te.Err); msg != "" {
 		return msg
 	}

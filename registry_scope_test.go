@@ -911,61 +911,78 @@ func TestAuthorizerBatchKeepsDiagnosticsLocal(t *testing.T) {
 }
 
 func TestDecisionDiagnosticAcrossNestedCalls(t *testing.T) {
-	for _, code := range []ErrorCode{CodePolicyDenied, CodeValidationFailed, CodeBudgetExceeded, "PAY_NOT_ALLOWED"} {
-		for _, cause := range []error{context.DeadlineExceeded, ErrTimeout, ErrPause, ErrStreamAborted} {
+	for _, code := range []ErrorCode{CodePolicyDenied, CodeValidationFailed, CodeBudgetExceeded, CodeInternal, CodeTimeout, "PAY_NOT_ALLOWED"} {
+		for _, cause := range []error{context.DeadlineExceeded, ErrTimeout, ErrPause, ErrStreamAborted, fmt.Errorf("private host detail: %w", context.Canceled)} {
 			t.Run(string(code)+"/"+cause.Error(), func(t *testing.T) {
-				// Arrange.
-				base, effects := payRegistry(t)
-				var session *Session
-				parent, err := NewProxyTool(
-					"parent",
-					"parent",
-					[]byte(`{"type":"object"}`),
-					func(ctx context.Context, env *RunEnv, _ []byte, yield func(Chunk) error) error {
-						child := payRequest("child")
-						child.Env = env
-						return session.Execute(ctx, child, yield)
-					},
-				)
-				require.NoError(t, err)
-				reg := mustBuildRegistry(t, []Tool{base.GetAllTools()[0], parent})
-				policy := PolicyFunc(func(_ context.Context, r PolicyRequest) Decision {
-					if r.Manifest.Name != "pay" {
-						return AllowDecision()
-					}
-					d := DenyDecision("revoked")
-					d.Code, d.Err = code, cause
-					return d
-				})
-				view, err := reg.View(RegistryViewSpec{ToolNames: reg.ToolNames(), Policy: policy, PolicyID: "gate"})
-				require.NoError(t, err)
-				session, err = view.NewSession()
-				require.NoError(t, err)
-				for _, name := range []string{"pay", "parent"} {
-					// Act.
-					call := payRequest(name)
-					call.ToolName = name
-					call.Env = NewRunEnv(session)
-					var iterErrors []error
-					for _, iterErr := range view.ExecuteIter(t.Context(), call) {
-						iterErrors = append(iterErrors, iterErr)
-					}
-					var chunks []Chunk
-					batchErr := view.ExecuteBatchStream(
-						t.Context(),
-						[]ToolCall{call},
-						func(c Chunk) error { chunks = append(chunks, c); return nil },
-					)
-					// Assert.
-					require.Len(t, iterErrors, 1)
-					require.ErrorIs(t, iterErrors[0], cause)
-					require.NoError(t, batchErr)
-					require.Len(t, chunks, 1)
-					require.True(t, chunks[0].IsError)
-					require.Equal(t, code, executionErrorFromChunk(chunks[0]).Code)
-					require.Zero(t, effects.Load())
-				}
+				checkDecisionDiagnostic(t, code, cause)
 			})
 		}
+	}
+}
+
+func checkDecisionDiagnostic(t *testing.T, code ErrorCode, cause error) {
+	t.Helper()
+	// Arrange.
+	base, effects := payRegistry(t)
+	var session *Session
+	parent, err := NewProxyTool(
+		"parent",
+		"parent",
+		[]byte(`{"type":"object"}`),
+		func(ctx context.Context, env *RunEnv, _ []byte, yield func(Chunk) error) error {
+			child := payRequest("child")
+			child.Env = env
+			return session.Execute(ctx, child, yield)
+		},
+	)
+	require.NoError(t, err)
+	reg := mustBuildRegistry(t, []Tool{base.GetAllTools()[0], parent})
+	policy := PolicyFunc(func(_ context.Context, r PolicyRequest) Decision {
+		if r.Manifest.Name != "pay" {
+			return AllowDecision()
+		}
+		d := DenyDecision("revoked", "account")
+		if errors.Is(cause, context.Canceled) {
+			d.Reason = "blocked malformed error chunk"
+			d.SafeMessage = "revoked"
+		}
+		d.Code, d.Err = code, cause
+		return d
+	})
+	view, err := reg.View(RegistryViewSpec{ToolNames: reg.ToolNames(), Policy: policy, PolicyID: "gate"})
+	require.NoError(t, err)
+	session, err = view.NewSession()
+	require.NoError(t, err)
+	for _, name := range []string{"pay", "parent"} {
+		// Act.
+		call := payRequest(name)
+		call.ToolName = name
+		call.Env = NewRunEnv(session)
+		var iterErrors []error
+		for _, iterErr := range view.ExecuteIter(t.Context(), call) {
+			iterErrors = append(iterErrors, iterErr)
+		}
+		var chunks []Chunk
+		batchErr := view.ExecuteBatchStream(
+			t.Context(),
+			[]ToolCall{call},
+			func(c Chunk) error { chunks = append(chunks, c); return nil },
+		)
+		// Assert.
+		require.Len(t, iterErrors, 1)
+		require.ErrorIs(t, iterErrors[0], cause)
+		require.NoError(t, batchErr)
+		require.Len(t, chunks, 1)
+		require.True(t, chunks[0].IsError)
+		var wire toolErrorWire
+		require.NoError(t, json.Unmarshal(chunks[0].Data, &wire))
+		require.Equal(t, code, wire.Code)
+		require.False(t, wire.Retryable)
+		require.Equal(t, []string{"account"}, wire.FixableArgs)
+		require.NotContains(t, string(chunks[0].Data), "private host detail")
+		require.Equal(t, "Error executing tool: revoked. Access denied.", wire.Message)
+		require.Equal(t, wire.Message, ErrorChunkSummaryText(chunks[0], nil))
+		require.Equal(t, wire.Message, ErrorChunkSummaryText(Chunk{}, iterErrors[0]))
+		require.Zero(t, effects.Load())
 	}
 }

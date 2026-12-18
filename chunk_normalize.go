@@ -98,7 +98,11 @@ func validateErrorChunk(c Chunk) error {
 	return nil
 }
 
-// normalizeErrorChunk wraps legacy text (or other) error chunks in a structured ToolError envelope.
+type malformedChunkError string
+
+func (e malformedChunkError) Error() string { return string(e) }
+
+// normalizeErrorChunk wraps unstructured errors in a ToolError envelope.
 func normalizeErrorChunk(c Chunk) Chunk {
 	if !c.IsError || c.MimeType == MimeTypeToolErrorJSON {
 		return c
@@ -111,7 +115,7 @@ func normalizeErrorChunk(c Chunk) Chunk {
 		Code:      CodeInternal,
 		Reason:    reason,
 		Retryable: false,
-		Err:       errors.New(reason),
+		Err:       malformedChunkError(reason),
 	})
 }
 
