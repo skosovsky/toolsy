@@ -1,8 +1,8 @@
 # Repository verification
 
-Make invokes standard Go commands and golangci-lint directly. Modules are discovered
+Make uses Go, golangci-lint and Python 3.10+ for test discovery and JSON reporting. Modules are discovered
 from go.mod files, excluding hidden directories and vendor. All commands use
-GOWORK=off. There is no aggregate check target or tool version validation target.
+GOWORK=off. The release matrix is documented in the [runbook](release/runbook.md).
 
 | Command | Scope |
 |---|---|
@@ -11,6 +11,7 @@ GOWORK=off. There is no aggregate check target or tool version validation target
 | `make test-integration` | Files with integration build tag; execute TestIntegration… functions only. |
 | `make test-e2e` | Files with e2e build tag; execute TestE2E… functions only. |
 | `make test-live` | Files with live build tag; execute TestLive… functions only, including paid calls. |
+| `make vuln` | Check govulncheck v1.8.0 and its database timestamp, then scan all modules. |
 | `make lint` | Formatting diff and lint without rewriting files. |
 | `make fix` | Go fix, formatting and lint fixes; modifies files. |
 | `make fuzz` | Every discovered fuzz function separately, 30 seconds per function. |

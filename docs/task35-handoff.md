@@ -106,7 +106,7 @@ earlier deviation. No timestamps or acceptance exceptions are invented.
 
 These changes are substantial. After successful requirement-by-requirement
 acceptance, both final auditors and **all** module test/race/lint gates, use
-`make release-break` only after a separate explicit user command. Do not bypass
+`make release` only after a separate explicit user command. Do not bypass
 open findings or mandatory gates, or delete user files to obtain a green gate.
 
 After implementation acceptance, close issue #3 only after a separate explicit

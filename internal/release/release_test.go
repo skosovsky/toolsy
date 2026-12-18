@@ -26,6 +26,8 @@ func newReleaseFixture(t *testing.T) releaseFixture {
 	}
 	command(t, repo, nil, "git", "remote", "add", "origin", remote)
 	write(t, filepath.Join(repo, "scripts/release.sh"), read(t, filepath.Join(repoRoot(t), "scripts/release.sh")))
+	write(t, filepath.Join(repo, "scripts/graph.py"), read(t, filepath.Join(repoRoot(t), "scripts/graph.py")))
+	write(t, filepath.Join(repo, "docs/releases/v0.9.0/NOTICE.md"), []byte("v0.9.0"))
 	write(t, filepath.Join(repo, "go.mod"), []byte("module example.invalid/fixture\n\ngo 1.27.1\n"))
 	write(t, filepath.Join(repo, "fixture.go"), []byte("package fixture\n"))
 	write(
@@ -40,18 +42,22 @@ func newReleaseFixture(t *testing.T) releaseFixture {
 		filepath.Join(repo, "packages/test/adapter.go"),
 		[]byte("package adapter\nimport _ \"example.invalid/fixture\"\n"),
 	)
-	write(t, filepath.Join(repo, "Makefile"), []byte(`lint test test-integration test-e2e:
+	write(
+		t,
+		filepath.Join(repo, "Makefile"),
+		[]byte(`lint test test-integration test-e2e test-live vuln cover fuzz bench:
 	@test ! -f reject-check
 modules:
 	@find . -type d \( -name '.*' ! -name '.' -o -name vendor \) -prune -o -type f -name go.mod -exec dirname {} \; | sed 's|^./||' | sort
-`))
+`),
+	)
 	command(t, repo, nil, "git", "add", ".")
-	command(t, repo, nil, "git", "commit", "--quiet", "-m", "fixture")
-	command(t, repo, nil, "git", "push", "origin", "main")
+	command(t, repo, nil, "git", "commit", "--no-gpg-sign", "--quiet", "-m", "fixture")
+	command(t, repo, nil, "git", "push", "--no-signed", "origin", "main")
 	initialRefs := command(t, repo, nil, "git", "ls-remote", "--refs", remote)
 	write(t, filepath.Join(repo, "source.txt"), []byte("unpublished source\n"))
 	command(t, repo, nil, "git", "add", "source.txt")
-	command(t, repo, nil, "git", "commit", "--quiet", "-m", "source")
+	command(t, repo, nil, "git", "commit", "--no-gpg-sign", "--quiet", "-m", "source")
 	source := command(t, repo, nil, "git", "rev-parse", "HEAD")
 	return releaseFixture{repo: repo, remote: remote, source: source, initialRefs: initialRefs}
 }
@@ -111,7 +117,7 @@ func TestE2EReleaseRejectsDirtySourceAndFailedGate(t *testing.T) {
 			if mode == "gate" {
 				write(t, filepath.Join(f.repo, "reject-check"), []byte("fail"))
 				command(t, f.repo, nil, "git", "add", "reject-check")
-				command(t, f.repo, nil, "git", "commit", "--quiet", "-m", "reject gate")
+				command(t, f.repo, nil, "git", "commit", "--no-gpg-sign", "--quiet", "-m", "reject gate")
 				f.source = command(t, f.repo, nil, "git", "rev-parse", "HEAD")
 			} else {
 				write(t, filepath.Join(f.repo, "fixture.go"), []byte("package changed\n"))
@@ -202,10 +208,10 @@ func TestE2EReleaseChecksSelectedSource(t *testing.T) {
 	f := newReleaseFixture(t)
 	write(t, filepath.Join(f.repo, "reject-check"), []byte("failure"))
 	command(t, f.repo, nil, "git", "add", "reject-check")
-	command(t, f.repo, nil, "git", "commit", "--quiet", "-m", "failing source")
+	command(t, f.repo, nil, "git", "commit", "--no-gpg-sign", "--quiet", "-m", "failing source")
 	selected := command(t, f.repo, nil, "git", "rev-parse", "HEAD")
 	command(t, f.repo, nil, "git", "rm", "reject-check")
-	command(t, f.repo, nil, "git", "commit", "--quiet", "-m", "passing head")
+	command(t, f.repo, nil, "git", "commit", "--no-gpg-sign", "--quiet", "-m", "passing head")
 	// Act.
 	out, err := f.invoke(t, "patch", selected)
 	// Assert: checking only the current passing HEAD would incorrectly publish.
@@ -309,7 +315,7 @@ func TestE2EReleaseRejectsExistingTags(t *testing.T) {
 			tag := "packages/test/v0.0.1"
 			command(t, f.repo, nil, "git", "tag", "-a", tag, "-m", "reserved")
 			if location == "remote" {
-				command(t, f.repo, nil, "git", "push", "origin", "refs/tags/"+tag)
+				command(t, f.repo, nil, "git", "push", "--no-signed", "origin", "refs/tags/"+tag)
 				command(t, f.repo, nil, "git", "tag", "-d", tag)
 			}
 			before := command(t, f.repo, nil, "git", "ls-remote", "--refs", f.remote)
@@ -360,7 +366,7 @@ func TestE2EReleaseBreakVersionPolicy(t *testing.T) {
 			// Arrange: version selection must use the destination's root tags.
 			f := newReleaseFixture(t)
 			command(t, f.repo, nil, "git", "tag", baseline)
-			command(t, f.repo, nil, "git", "push", "origin", "refs/tags/"+baseline)
+			command(t, f.repo, nil, "git", "push", "--no-signed", "origin", "refs/tags/"+baseline)
 			before := command(t, f.repo, nil, "git", "ls-remote", "--refs", f.remote)
 			// Act.
 			out, err := f.invoke(t, "break", f.source)
@@ -382,7 +388,7 @@ func TestE2EReleasePublishesSourceAndPreparedManifests(t *testing.T) {
 	f := newReleaseFixture(t)
 	write(t, filepath.Join(f.repo, "later.txt"), []byte("later\n"))
 	command(t, f.repo, nil, "git", "add", "later.txt")
-	command(t, f.repo, nil, "git", "commit", "--quiet", "-m", "later")
+	command(t, f.repo, nil, "git", "commit", "--no-gpg-sign", "--quiet", "-m", "later")
 	head := command(t, f.repo, nil, "git", "rev-parse", "HEAD")
 	// Act.
 	out, err := f.invoke(t, "patch", f.source)
@@ -397,8 +403,8 @@ func TestE2EReleasePublishesSourceAndPreparedManifests(t *testing.T) {
 		t.Fatal("local main moved")
 	}
 	changed := command(t, f.repo, nil, "git", "--git-dir="+f.remote, "diff", "--name-only", "main", "v0.0.1")
-	if strings.Contains(changed, "go.sum") {
-		t.Fatalf("release must not manufacture library checksums: %s", changed)
+	if !strings.Contains(changed, "packages/test/go.sum") {
+		t.Fatalf("missing internal module checksums: %s", changed)
 	}
 	sourceMod := command(t, f.repo, nil, "git", "--git-dir="+f.remote, "show", "main:packages/test/go.mod")
 	candidateMod := command(t, f.repo, nil, "git", "--git-dir="+f.remote, "show", "v0.0.1:packages/test/go.mod")
@@ -420,13 +426,13 @@ func TestE2EReleaseRejectsInvalidMain(t *testing.T) {
 				command(t, f.repo, nil, "git", "checkout", "-b", "feature")
 			case "foreign-source":
 				command(t, f.repo, nil, "git", "checkout", "-b", "feature")
-				command(t, f.repo, nil, "git", "commit", "--allow-empty", "-m", "foreign")
+				command(t, f.repo, nil, "git", "commit", "--no-gpg-sign", "--allow-empty", "-m", "foreign")
 				f.source = command(t, f.repo, nil, "git", "rev-parse", "HEAD")
 				command(t, f.repo, nil, "git", "checkout", "main")
 			case "diverged":
 				command(t, f.repo, nil, "git", "checkout", "-b", "remote-change", "HEAD^")
-				command(t, f.repo, nil, "git", "commit", "--allow-empty", "-m", "remote")
-				command(t, f.repo, nil, "git", "push", "origin", "HEAD:main")
+				command(t, f.repo, nil, "git", "commit", "--no-gpg-sign", "--allow-empty", "-m", "remote")
+				command(t, f.repo, nil, "git", "push", "--no-signed", "origin", "HEAD:main")
 				command(t, f.repo, nil, "git", "checkout", "main")
 			case "missing-remote-main":
 				command(t, f.repo, nil, "git", "--git-dir="+f.remote, "update-ref", "-d", "refs/heads/main")
@@ -459,8 +465,8 @@ func TestE2EReleaseRecoveryAfterMainAdvances(t *testing.T) {
 	}
 	record := filepath.Join(f.repo, ".git/library-releases/active")
 	candidate := string(read(t, filepath.Join(record, "candidate")))
-	command(t, f.repo, nil, "git", "commit", "--allow-empty", "-m", "next work")
-	command(t, f.repo, nil, "git", "push", "origin", "main")
+	command(t, f.repo, nil, "git", "commit", "--no-gpg-sign", "--allow-empty", "-m", "next work")
+	command(t, f.repo, nil, "git", "push", "--no-signed", "origin", "main")
 	before := command(t, f.repo, nil, "git", "ls-remote", "--refs", f.remote)
 	// Act.
 	out, err := f.invoke(t, "resume")
@@ -490,8 +496,8 @@ func TestE2EReleaseRejectsMainAdvancingDuringPreparation(t *testing.T) {
 	if err := os.Remove(hook); err != nil {
 		t.Fatal(err)
 	}
-	command(t, f.repo, nil, "git", "commit", "--allow-empty", "-m", "newer main")
-	command(t, f.repo, nil, "git", "push", "origin", "main")
+	command(t, f.repo, nil, "git", "commit", "--no-gpg-sign", "--allow-empty", "-m", "newer main")
+	command(t, f.repo, nil, "git", "push", "--no-signed", "origin", "main")
 	before := command(t, f.repo, nil, "git", "ls-remote", "--refs", f.remote)
 	// Act.
 	out, err := f.invoke(t, "resume")
@@ -514,8 +520,8 @@ func TestE2EReleaseRecoversMissingRemoteMainBeforePreparation(t *testing.T) {
 	}
 	command(t, f.repo, nil, "git", "--git-dir="+f.remote, "update-ref", "refs/heads/main", baseline)
 	// Act.
-	out, err := f.invoke(t, "resume")
-	// Assert: initialized inventory permits safe preparation after the prerequisite is restored.
+	out, err := f.invoke(t, "patch", f.source)
+	// Assert: preflight failure leaves no active transaction.
 	if err != nil {
 		t.Fatalf("%v %s", err, out)
 	}

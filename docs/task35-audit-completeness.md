@@ -35,7 +35,7 @@ Independent conditional review: Starlark only env/fs and one-shot Sandbox.Run, n
 3. DELIVERY-04: current correctness report final literal completed verdict PASS exists, fingerprint b034e4f6763e8c1671ac27bc00b7affdaf7df4efd622dcf2de37f44d965e0c28 identifies that auditor's selected candidate subset, not this reviewer's independently computed whole-repository hash. This review independently checks literal/source/assertions and exact test race/count3 PASS1.365s. Only completed-review fact is used; no copied correctness analysis.
 4. ARCH-10 is an explicitly accepted historical process deviation, not invented compliance. Current executable contracts are present; the row remains active and is not marked implemented.
 
-If current candidate changes after this review, recheck affected assertions and repeat final pair as necessary. User clear break was already authorized; no further permission is required for in-scope migration. Release `make release-break` and issue closure still require a separate explicit command.
+If current candidate changes after this review, recheck affected assertions and repeat final pair as necessary. User clear break was already authorized; no further permission is required for in-scope migration. Release `make release` and issue closure still require a separate explicit command.
 
 ## Активные требования: independent row-by-row evidence
 

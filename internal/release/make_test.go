@@ -13,7 +13,7 @@ import (
 func makeFixture(t *testing.T) string {
 	t.Helper()
 	root := t.TempDir()
-	for _, path := range []string{"Makefile"} {
+	for _, path := range []string{"Makefile", "scripts/profile.py"} {
 		write(t, filepath.Join(root, path), read(t, filepath.Join(repoRoot(t), path)))
 	}
 	write(t, filepath.Join(root, "go.mod"), []byte("module example.invalid/root\n"))
@@ -219,5 +219,63 @@ func TestMakeIgnoresAmbientWorkspace(t *testing.T) {
 	// Assert.
 	if err != nil {
 		t.Fatalf("ambient workspace changed Make: %v %s", err, out)
+	}
+}
+
+func TestMakeRejectsUnselectedTaggedGroup(t *testing.T) {
+	// Arrange.
+	root := makeFixture(t)
+	write(t, filepath.Join(root, "missed_test.go"), []byte(`//go:build integration
+
+package example
+import "testing"
+func TestForgotten(t *testing.T) {}
+`))
+	cmd := exec.CommandContext(t.Context(), "make", "test-integration")
+	cmd.Dir = root
+	// Act.
+	out, err := cmd.CombinedOutput()
+	// Assert.
+	if err == nil || !strings.Contains(string(out), "unselected tagged suite") {
+		t.Fatalf("missing group: %v %s", err, out)
+	}
+}
+
+func TestMakeVulnerableModuleStopsRelease(t *testing.T) {
+	// Arrange: offline scanner fixture reports a reachable vulnerability in a nested module.
+	root := makeFixture(t)
+	write(t, filepath.Join(root, "unsafe/go.mod"), []byte("module example.invalid/unsafe\n"))
+	tool := filepath.Join(root, "govulncheck")
+	write(t, tool, []byte(`#!/bin/sh
+if [ "$1" = -version ]; then
+  echo 'Scanner: govulncheck@v1.8.0'
+  echo 'DB updated: 2026-12-18'
+  exit 0
+fi
+case "$PWD" in */unsafe) echo 'GO-fixture reachable'; exit 3;; esac
+`))
+	if err := os.Chmod(tool, 0700); err != nil {
+		t.Fatal(err)
+	}
+	cmd := exec.CommandContext(t.Context(), "make", "vuln")
+	cmd.Dir = root
+	cmd.Env = append(os.Environ(), "PATH="+root+string(os.PathListSeparator)+os.Getenv("PATH"))
+	// Act.
+	out, err := cmd.CombinedOutput()
+	// Assert.
+	if err == nil || !strings.Contains(string(out), "GO-fixture reachable") {
+		t.Fatalf("vulnerable module accepted: %v %s", err, out)
+	}
+}
+
+func TestMakeBreakEntry(t *testing.T) {
+	// Arrange.
+	root := makeFixture(t)
+	source := strings.Repeat("a", 40)
+	// Act.
+	out := command(t, root, nil, "make", "-n", "release", "RELEASE_SOURCE="+source)
+	// Assert.
+	if out != "./scripts/release.sh break '"+source+"'" {
+		t.Fatal(out)
 	}
 }

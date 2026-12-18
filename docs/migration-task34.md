@@ -72,6 +72,6 @@ make lint
 make test
 ```
 
-The actual `make release-break` target is separate and destructive: after lint, tests and this preflight it can create a release commit, tag every module and push tags. Use it only to publish the release.
+The actual `make release` target is separate and destructive: after lint, tests and this preflight it can create a release commit, tag every module and push tags. Use it only to publish the release.
 
 Also verify production code contains no `2025-11-25`, initialize lifecycle, session state, GET/DELETE transport paths, resume processing, roots, `logging/setLevel` or compatibility switches. Literal legacy header names may remain only in the request-decorator reserved-header denylist; they must never be emitted or parsed as protocol state. Older revision strings may remain only in migration documentation and explicit negative fixtures.

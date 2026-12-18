@@ -55,7 +55,7 @@ func TestE2EReleaseRejectsWrongModulePath(t *testing.T) {
 	f := newReleaseFixture(t)
 	write(t, filepath.Join(f.repo, "packages/test/go.mod"), []byte("module example.invalid/wrong\n\ngo 1.27.1\n"))
 	command(t, f.repo, nil, "git", "add", ".")
-	command(t, f.repo, nil, "git", "commit", "-m", "invalid module")
+	command(t, f.repo, nil, "git", "commit", "--no-gpg-sign", "-m", "invalid module")
 	source := command(t, f.repo, nil, "git", "rev-parse", "HEAD")
 	// Act.
 	out, err := f.invoke(t, "patch", source)
@@ -103,4 +103,137 @@ func snapshotCaller(t *testing.T, repo string) string {
 		t.Fatal(err)
 	}
 	return snapshot.String()
+}
+
+func TestE2EReleaseUnsignedBreak(t *testing.T) {
+	// Arrange: enable signing and reserve the last published minor on a disposable bare remote.
+	f := newReleaseFixture(t)
+	command(t, f.repo, nil, "git", "--git-dir="+f.remote, "update-ref", "refs/tags/v0.20.9", "main")
+	write(t, filepath.Join(f.repo, "docs/releases/v0.21.0/NOTICE.md"), []byte("v0.21.0"))
+	command(t, f.repo, nil, "git", "add", "docs")
+	command(t, f.repo, nil, "git", "commit", "--no-gpg-sign", "-m", "notice")
+	for _, key := range []string{"commit.gpgSign", "push.gpgSign", "tag.gpgSign"} {
+		command(t, f.repo, nil, "git", "config", key, "true")
+	}
+	command(t, f.repo, nil, "git", "config", "gpg.program", "/nonexistent/fixture")
+	source := command(t, f.repo, nil, "git", "rev-parse", "HEAD")
+	before := command(t, f.repo, nil, "git", "ls-remote", "--refs", f.remote)
+	t.Setenv("TOOLSY_RELEASE_FIXTURE_ANSWER", "n\n")
+	// Act.
+	out, err := f.invoke(t, "break", source)
+	// Assert.
+	if err == nil || !strings.Contains(out, "candidate retained") ||
+		command(t, f.repo, nil, "git", "ls-remote", "--refs", f.remote) != before {
+		t.Fatalf("refusal: %v %s", err, out)
+	}
+	record := filepath.Join(f.repo, ".git/library-releases/active")
+	candidate := strings.TrimSpace(string(read(t, filepath.Join(record, "candidate"))))
+	if candidate == source {
+		t.Fatal("missing manifest commit")
+	}
+	t.Setenv("TOOLSY_RELEASE_FIXTURE_ANSWER", "y\n")
+	if out, err = f.invoke(t, "resume"); err != nil {
+		t.Fatal(out)
+	}
+	for _, ref := range []string{"refs/tags/v0.21.0", "refs/tags/packages/test/v0.21.0"} {
+		if command(t, f.repo, nil, "git", "--git-dir="+f.remote, "rev-parse", ref) != candidate {
+			t.Fatalf("wrong ref %s", ref)
+		}
+	}
+	if strings.Contains(command(t, f.repo, nil, "git", "--git-dir="+f.remote, "cat-file", "-p", candidate), "gpgsig") {
+		t.Fatal("signed candidate")
+	}
+}
+
+func TestE2EReleasePreflight(t *testing.T) {
+	for _, mode := range []string{"missing-notice", "insteadOf", "pushInsteadOf"} {
+		t.Run(mode, func(t *testing.T) {
+			// Arrange.
+			f := newReleaseFixture(t)
+			op := "break"
+			if mode != "missing-notice" {
+				op = "patch"
+				command(t, f.repo, nil, "git", "config", "url.ssh://fixture.invalid/."+mode, f.remote)
+			}
+			// Act.
+			out, err := f.invoke(t, op, f.source)
+			// Assert.
+			if err == nil || (!strings.Contains(out, "NOTICE") && !strings.Contains(out, "rewrite")) {
+				t.Fatalf("preflight: %v %s", err, out)
+			}
+			if _, err := os.Stat(filepath.Join(f.repo, ".git/library-releases/active")); !os.IsNotExist(err) {
+				t.Fatal("preflight activated a transaction")
+			}
+			if got := command(
+				t,
+				filepath.Dir(f.remote),
+				nil,
+				"git",
+				"ls-remote",
+				"--refs",
+				f.remote,
+			); got != f.initialRefs {
+				t.Fatal("unexpected publication")
+			}
+		})
+	}
+}
+
+func TestE2EReleaseAbandonFailedGraph(t *testing.T) {
+	// Arrange.
+	f := newReleaseFixture(t)
+	adapter := filepath.Join(f.repo, "packages/test/adapter.go")
+	original := read(t, adapter)
+	write(t, adapter, []byte("package adapter\nvar _ = missingSymbol\n"))
+	command(t, f.repo, nil, "git", "commit", "--no-gpg-sign", "-am", "broken consumer")
+	// Act.
+	out, err := f.invoke(t, "patch")
+	// Assert.
+	if err == nil || !strings.Contains(out, "missingSymbol") {
+		t.Fatalf("consumer: %v %s", err, out)
+	}
+	if out, err = f.invoke(t, "resume"); err == nil || !strings.Contains(out, "missingSymbol") {
+		t.Fatalf("resume skipped incomplete gate: %v %s", err, out)
+	}
+	if got := command(t, f.repo, nil, "git", "ls-remote", "--refs", f.remote); got != f.initialRefs {
+		t.Fatal("failed consumer was published")
+	}
+	if out, err = f.invoke(t, "abandon"); err != nil {
+		t.Fatal(out)
+	}
+	write(t, adapter, original)
+	command(t, f.repo, nil, "git", "commit", "--no-gpg-sign", "-am", "repair")
+	if out, err = f.invoke(t, "patch"); err != nil {
+		t.Fatal(out)
+	}
+}
+
+func TestE2EReleaseResumeRechecksVersionAndReceipt(t *testing.T) {
+	for _, mode := range []string{"new-root-tag", "receipt", "untracked"} {
+		t.Run(mode, func(t *testing.T) {
+			// Arrange.
+			f := newReleaseFixture(t)
+			t.Setenv("TOOLSY_RELEASE_FIXTURE_ANSWER", "n\n")
+			if out, err := f.invoke(t, "patch"); err == nil || !strings.Contains(out, "candidate retained") {
+				t.Fatalf("prepare: %v %s", err, out)
+			}
+			record := filepath.Join(f.repo, ".git/library-releases/active")
+			switch mode {
+			case "new-root-tag":
+				command(t, f.repo, nil, "git", "--git-dir="+f.remote, "update-ref", "refs/tags/v0.2.0", "main")
+			case "receipt":
+				write(t, filepath.Join(record, "verified"), []byte("different candidate\n"))
+			case "untracked":
+				write(t, filepath.Join(record, "checkout/extra.go"), []byte("package fixture\n"))
+			}
+			before := command(t, f.repo, nil, "git", "ls-remote", "--refs", f.remote)
+			t.Setenv("TOOLSY_RELEASE_FIXTURE_ANSWER", "y\n")
+			// Act.
+			out, err := f.invoke(t, "resume")
+			// Assert.
+			if err == nil || command(t, f.repo, nil, "git", "ls-remote", "--refs", f.remote) != before {
+				t.Fatalf("unsafe resume: %s", out)
+			}
+		})
+	}
 }

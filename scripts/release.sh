@@ -1,7 +1,14 @@
 #!/bin/bash
 # Isolated, exact-source releases. No caller files or refs are changed.
 set -euo pipefail
-export GOWORK=off
+export GOWORK=off GIT_ALLOW_PROTOCOL=https:file GIT_NO_REPLACE_OBJECTS=1
+umask 077
+for key in commit.gpgSign tag.gpgSign push.gpgSign; do
+  n=${GIT_CONFIG_COUNT:-0}
+  export "GIT_CONFIG_KEY_$n=$key" "GIT_CONFIG_VALUE_$n=false" GIT_CONFIG_COUNT=$((n+1))
+done
+git() { command git -c commit.gpgSign=false -c tag.gpgSign=false -c push.gpgSign=false "$@"; }
+unset MAKEFLAGS MAKEOVERRIDES MODULES MFLAGS MAKEFILES
 fail() { echo "release: $*" >&2; exit 1; }
 for key in GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_COMMON_DIR GIT_OBJECT_DIRECTORY GIT_ALTERNATE_OBJECT_DIRECTORIES GIT_NAMESPACE GIT_CONFIG; do
   [[ -z ${!key:-} ]] || fail "unsupported repository selector: $key"
@@ -33,11 +40,44 @@ main_source() {
   [[ $(git symbolic-ref --quiet HEAD) == refs/heads/main ]] || fail 'release requires local main checkout'
   git merge-base --is-ancestor "$source" refs/heads/main || fail 'source must belong to local main'
 }
-remote=$(git remote get-url --push --all origin)
-[[ -n "$remote" && "$remote" != *$'\n'* ]] || fail 'exactly one origin push destination required'
-case "$remote" in /*|*:* ) ;; *) remote="$repo/$remote";; esac
+destination() {
+  local url push
+  url=$(git config --get-all remote.origin.url) || return 1
+  push=$(git config --get-all remote.origin.pushurl || true)
+  [[ -n "$url" && "$url" != *$'\n'* && ( -z "$push" || "$push" == "$url" ) ]] || return 1
+  [[ $(git remote get-url --all origin) == "$url" && $(git remote get-url --all --push origin) == "$url" ]] || return 1
+  case "$url" in
+    git@github.com:skosovsky/toolsy.git|ssh://git@github.com/skosovsky/toolsy.git|https://github.com/skosovsky/toolsy.git)
+      url=https://github.com/skosovsky/toolsy.git;;
+    /*) ;;
+    *) return 1;;
+  esac
+  printf '%s\n' "$url"
+}
+check_url() {
+  local dir=$1 url=$2
+  local rules key prefix
+  [[ $(git -C "$dir" ls-remote --get-url -- "$url") == "$url" ]] || fail 'URL rewrite blocked'
+  rules=$(git -C "$dir" config --get-regexp '^url\..*\.pushinsteadof$') || [[ $? == 1 ]] || fail 'cannot read URL rules'
+  while read -r key prefix; do
+    [[ -z "$key" || "$url" != "$prefix"* ]] || fail 'push URL rewrite blocked'
+  done <<< "$rules"
+}
+remote=$(destination) || fail 'invalid origin or URL rewrite'
+check_url "$repo" "$remote"
+check_destination() {
+  [[ $(destination) == "$remote" ]] || fail 'destination changed'
+  check_url "$repo" "$remote"
+  check_url "$checkout" "$remote"
+}
+notice() {
+  [[ "$kind" == break ]] || return 0
+  local file="docs/releases/$version/NOTICE.md"
+  [[ $(git ls-tree "$source" -- "$file") == 100???\ blob* && $(git cat-file -s "$source:$file") -gt 0 ]] || fail "missing tracked $file"
+}
 remote_main() {
   local rows
+  check_destination
   rows=$(git ls-remote --refs -- "$remote" refs/heads/main) || return 1
   remote_oid=$(printf '%s\n' "$rows" | awk '$2=="refs/heads/main" {print $1}')
   [[ "$remote_oid" =~ ^[0-9a-f]{40}$ ]] || return 1
@@ -66,22 +106,24 @@ observe() {
 }
 load() {
   [[ -d "$active" && ! -L "$active" ]] || fail 'no active shell release'
-  [[ $(get format) == 3 ]] || fail 'unsupported active record format; recover using its original tooling revision'
+  [[ $(get format) == 4 ]] || fail 'unsupported active record format; recover using its original tooling revision'
   [[ $(get branch) == refs/heads/main ]] || fail 'release branch record changed'
   [[ $(get remote) == "$remote" ]] || fail 'origin destination changed'
   source=$(get source); version=$(get version); kind=$(get kind)
   [[ "$source" =~ ^[0-9a-f]{40}$ && "$version" =~ ^v[01]\.[0-9]+\.[0-9]+$ ]] || fail 'invalid source/version record'
   [[ "$kind" == patch || "$kind" == break ]] || fail 'invalid release kind'
   checkout="$active/checkout"
+  notice
   [[ -d "$checkout/.git" && ! -L "$checkout" && ! -L "$checkout/.git" ]] || fail 'invalid candidate checkout'
 }
 validate() {
   local candidate parent changed path expected module ref allowed
   for path in modules refs files module-paths; do get "$path" >/dev/null; done
-  [[ "$(cd "$checkout" && unset MAKEFLAGS MAKEOVERRIDES MODULES && make --no-print-directory -s modules)" == "$(cat "$active/modules")" ]] || fail 'module inventory record changed'
   candidate=$(get candidate)
   [[ "$candidate" =~ ^[0-9a-f]{40}$ && $(git -C "$checkout" rev-parse HEAD) == "$candidate" ]] || fail 'candidate identity changed'
-  [[ -z $(git -C "$checkout" status --porcelain --untracked-files=no) ]] || fail 'candidate is dirty'
+  [[ -z $(git -C "$checkout" status --porcelain --ignored) ]] || fail 'candidate is dirty'
+  expected=$(cd "$checkout" && make --no-print-directory -s modules)
+  [[ "$expected" == "$(get modules)" ]] || fail 'module inventory record changed'
   if [[ "$candidate" != "$source" ]]; then
     parent=$(git -C "$checkout" rev-list --parents -n 1 HEAD)
     [[ "$parent" == "$candidate $source" ]] || fail 'candidate ancestry changed'
@@ -117,37 +159,62 @@ seal() {
   done < "$active/modules"
 }
 prepare() {
-  local module modpath dependency canonical file
-  # Rebuild incomplete preparation from the same immutable source in the owned checkout.
-  git -C "$checkout" reset --hard --quiet "$source"
-  git -C "$checkout" clean -fdq
-  (cd "$checkout" && make lint && make test && make test-integration && make test-e2e)
+  local module modpath file
+  [[ $(git -C "$checkout" rev-parse HEAD) == "$source" ]] || fail 'preparation interrupted; inspect and abandon'
+  [[ -z $(git -C "$checkout" status --porcelain --ignored) ]] || fail 'dirty preparation; inspect and abandon'
   : > "$active/files"
   while IFS= read -r module; do
     [[ "$module" == . || "$module" =~ ^[a-zA-Z0-9_-]+(/[a-zA-Z0-9_-]+)*$ ]] || fail "invalid module: $module"
     [[ "$module" != *..* ]] || fail 'invalid module traversal'
     modpath="$checkout/$module/go.mod"
     [[ -f "$modpath" && ! -L "$modpath" ]] || fail "invalid manifest: $module"
-    canonical=$(cd "$checkout/$module" && go mod edit -print)
-    while IFS= read -r dependency; do
-      [[ -n "$dependency" ]] || continue
-      if printf '%s\n' "$canonical" | awk -v p="$dependency" '$1=="require" && $2==p {found=1} $1=="require" && $2=="(" {block=1;next} block && $1==")" {block=0} block && $1==p {found=1} END {exit !found}'; then
-        (cd "$checkout/$module" && go mod edit "-require=$dependency@$version")
-      fi
-      (cd "$checkout/$module" && go mod edit "-dropreplace=$dependency")
-    done < "$active/module-paths"
+    [[ ! -L "$checkout/$module/go.sum" ]] || fail "invalid checksum file: $module"
     file=go.mod; [[ "$module" == . ]] || file="$module/go.mod"
     printf '%s\n' "$file" >> "$active/files"
     if [[ "$module" == . ]]; then printf 'go.sum\n' >> "$active/files"; else printf '%s/go.sum\n' "$module" >> "$active/files"; fi
   done < "$active/modules"
+  (cd "$checkout" && python3 "$repo/scripts/graph.py" "$active" "$version" prepare)
   while IFS= read -r file; do
     [[ ! -L "$checkout/$file" ]] || fail "manifest must not be a symlink: $file"
     if [[ -f "$checkout/$file" ]]; then git -C "$checkout" add -- "$file"; fi
   done < "$active/files"
-  if ! git -C "$checkout" diff --cached --quiet; then git -C "$checkout" commit --quiet -m "chore: release $version"; fi
+  if ! git -C "$checkout" diff --cached --quiet; then git -C "$checkout" commit --no-gpg-sign --quiet -m "chore: release $version"; fi
   put candidate "$(git -C "$checkout" rev-parse HEAD)"
   seal
   put phase prepared
+}
+next_version() {
+  local latest major minor patch
+    rows=$(git ls-remote --refs -- "$remote" 'refs/tags/*')
+    latest=$(printf '%s\n' "$rows" | sed -n 's|.*refs/tags/v\([0-9][0-9]*\.[0-9][0-9]*\.[0-9][0-9]*\)$|\1|p' | sort -t. -k1,1n -k2,2n -k3,3n | tail -n 1)
+    IFS=. read -r major minor patch <<< "${latest:-0.0.0}"
+    if [[ "$kind" == patch ]]; then patch=$((patch+1)); elif (( major == 0 )); then minor=$((minor+1)); patch=0; else fail 'v2+ requires a semantic import-version migration'; fi
+    next="v$major.$minor.$patch"
+}
+fresh() {
+  check_destination
+  next_version
+  [[ "$next" == "$version" ]] || fail 'remote version changed'
+  while read -r ref oid; do
+    [[ -z $(git show-ref --verify "$ref" 2>/dev/null || true) ]] || fail 'local tag collision'
+    [[ -z $(printf '%s\n' "$rows" | awk -v r="$ref" '$2==r') ]] || fail 'remote tag collision'
+  done < "$active/refs"
+}
+receipt() {
+  printf '%s\n' "$source" "$(get candidate)" "$version" "$kind" "$remote"
+  get modules
+  get module-paths
+}
+gate() {
+  local expected
+  expected=$(receipt)
+  if [[ ! -e "$active/verified" ]]; then
+    (cd "$checkout" && python3 "$repo/scripts/graph.py" "$active" "$version" verify)
+    validate
+    [[ "$expected" == "$(receipt)" ]] || fail 'candidate changed during checks'
+    put verified "$expected"
+  fi
+  [[ "$(get verified)" == "$expected" ]] || fail 'gate receipt mismatch'
 }
 operation=${1:-}
 case "$operation" in
@@ -156,8 +223,20 @@ case "$operation" in
   if [[ -f "$active/refs" ]]; then observe || true; fi
   for field in format branch remote-main source version kind phase candidate status; do [[ ! -f "$active/$field" ]] || printf '%s: %s\n' "$field" "$(get "$field")"; done
   exit 0;;
+ abandon)
+  load; clean
+  [[ ! -e "$active/attempted" && $(get status) == none ]] || fail 'publication may have started'
+  remote_main || fail 'unknown remote'
+  [[ "$remote_oid" == "$(get remote-main)" ]] || fail 'remote main changed'
+  rows=$(git ls-remote --refs -- "$remote" 'refs/tags/*')
+  [[ -z $(printf '%s\n' "$rows" | awk -F/ -v v="$version" '$NF==v') ]] || fail 'tag exists'
+  mkdir -p "$base/history"
+  archive=$(mktemp -d "$base/history/abandoned.XXXXXXXX")
+  mv "$active" "$archive/record"; exit 0;;
  finish)
-  load; clean; validate; observe || fail 'cannot confirm publication'
+  load; clean; validate
+  [[ $(get verified) == "$(receipt)" ]] || fail 'unverified candidate'
+  observe || fail 'cannot confirm publication'
   [[ $(get status) == complete ]] || fail 'publication is not complete'
   mkdir -p "$base/history"; mv "$active" "$base/history/$version-$(get candidate)-shell"; exit 0;;
  resume)
@@ -173,20 +252,18 @@ case "$operation" in
     [[ "$source" == "$requested" && "$kind" == "$operation" ]] || fail 'finish or resume the existing candidate first'
     [[ $(get status) != unknown && $(get status) != collision ]] || fail 'run inspect before retry'
   else
-    rows=$(git ls-remote --refs -- "$remote" 'refs/tags/*')
-    latest=$(printf '%s\n' "$rows" | sed -n 's|.*refs/tags/v\([0-9][0-9]*\.[0-9][0-9]*\.[0-9][0-9]*\)$|\1|p' | sort -t. -k1,1n -k2,2n -k3,3n | tail -n 1)
-    IFS=. read -r major minor patch <<< "${latest:-0.0.0}"
-    if [[ "$operation" == patch ]]; then patch=$((patch+1)); elif (( major == 0 )); then minor=$((minor+1)); patch=0; else fail 'v2+ requires a semantic import-version migration'; fi
-    version="v$major.$minor.$patch"; source="$requested"; kind="$operation"
-    mkdir "$active"
-    put format 3; put branch refs/heads/main
+    kind="$operation"; next_version; version="$next"
+    notice
+    active=$(mktemp -d "$base/preflight.XXXXXXXX")
+    put format 4; put branch refs/heads/main
     put source "$source"; put version "$version"; put kind "$kind"; put remote "$remote"; put phase preparing; put status none
     checkout="$active/checkout"
     git init --quiet "$checkout"
+    check_url "$checkout" "$repo"
     git -C "$checkout" fetch --quiet --no-tags "$repo" "$source"
-    git -C "$checkout" checkout --quiet --detach "$source"
     git -C "$checkout" config core.hooksPath /dev/null
-    for key in user.name user.email user.signingkey commit.gpgsign gpg.format gpg.program gpg.ssh.program; do
+    git -C "$checkout" checkout --quiet --detach "$source"
+    for key in user.name user.email; do
       value=$(git config --get "$key" || true); [[ -z "$value" ]] || git -C "$checkout" config "$key" "$value"
     done
     (cd "$checkout" && unset MAKEFLAGS MAKEOVERRIDES MODULES && make --no-print-directory -s modules) > "$active/modules"
@@ -205,9 +282,12 @@ case "$operation" in
       [[ -z $(git show-ref --verify "$ref" 2>/dev/null || true) ]] || fail "local tag collision: $ref"
       [[ -z $(printf '%s\n' "$rows" | awk -v r="$ref" '$2==r') ]] || fail "remote tag collision: $ref"
     done < "$active/modules"
+    [[ $(git -C "$checkout" ls-files -- 'go.mod' '*/go.mod' | grep -Ev '(^|/)(\.|vendor/)' | wc -l) -eq $(wc -l < "$active/modules") ]] || fail 'incomplete module discovery'
     fast_forward
+    mv "$active" "$base/active"
+    active="$base/active"; checkout="$active/checkout"
   fi;;
- *) fail 'usage: release.sh patch|break [SOURCE] | inspect|resume|finish';;
+ *) fail 'usage: release.sh patch|break [SOURCE] | inspect|resume|finish|abandon';;
 esac
 if [[ $(get phase) != prepared ]]; then
   if [[ -f "$active/candidate" ]]; then
@@ -219,17 +299,25 @@ fi
 validate
 observe || fail "publication $(get status); inspect before retry"
 if [[ $(get status) != complete ]]; then
+  [[ $(get status) == none ]] || fail 'partial publication'
   fast_forward
+  fresh
+  gate
+  fresh
+  confirmed=$(receipt)
   printf 'Source: %s\nCandidate: %s\nVersion: %s\nDestination: %s\n' "$source" "$(get candidate)" "$version" "$remote"
   printf 'refs/heads/main %s\n' "$source"
   cat "$active/refs"
+  [[ "$remote" != https:* || -t 0 ]] || fail 'interactive terminal required'
   read -r -p 'Publish these exact refs? [y/N] ' answer
   [[ "$answer" == y || "$answer" == Y ]] || fail 'aborted; candidate retained'
-  fast_forward
+  clean; main_source; validate; fresh; fast_forward
+  [[ $(get verified) == "$confirmed" && $(receipt) == "$confirmed" ]] || fail 'gate changed'
   refs=("$source:refs/heads/main")
   while IFS=' ' read -r ref oid; do refs+=("$ref:$ref"); done < "$active/refs"
+  put attempted yes
   put status unknown
-  git -C "$checkout" push --atomic -- "$remote" "${refs[@]}" || true
+  git -C "$checkout" push --atomic --no-signed -- "$remote" "${refs[@]}" || true
   observe || fail 'publication unknown/collision; run inspect'
   [[ $(get status) == complete ]] || fail "publication $(get status); candidate retained"
 fi

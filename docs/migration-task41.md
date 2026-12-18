@@ -142,7 +142,7 @@ The former Go CLI, bootstrap wrapper, module-list input and `-prepare-only` mode
 have been removed. See [the current release runbook](release/runbook.md) and
 [verification contract](verification.md).
 
-`make release-patch` / `make release-break` select committed source on local main,
+`make release-patch` / `make release` select committed source on local main,
 run lint/unit/integration/e2e in an isolated checkout, align all automatically
 discovered modules, and atomically publish source to remote main and prepared
 candidate to exact root/module tags. The local checkout and refs remain unchanged.
