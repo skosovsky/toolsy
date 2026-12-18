@@ -307,7 +307,11 @@ func TestE2EReleaseRejectsIncompleteInventory(t *testing.T) {
 }
 
 func TestE2EReleasePreflightFiles(t *testing.T) {
-	for _, mode := range []string{"symlink", "export-ignore", "license"} {
+	for mode, reason := range map[string]string{
+		"symlink":       "invalid checksum file",
+		"export-ignore": "Git export changes the tracked file set",
+		"license":       "invalid module file: LICENSE",
+	} {
 		t.Run(mode, func(t *testing.T) {
 			// Arrange.
 			f := newReleaseFixture(t)
@@ -315,6 +319,8 @@ func TestE2EReleasePreflightFiles(t *testing.T) {
 				name := "go.sum"
 				if mode == "license" {
 					name = "LICENSE"
+				} else if err := os.Remove(filepath.Join(f.repo, name)); err != nil {
+					t.Fatal(err)
 				}
 				if err := os.Symlink("go.mod", filepath.Join(f.repo, name)); err != nil {
 					t.Fatal(err)
@@ -327,7 +333,8 @@ func TestE2EReleasePreflightFiles(t *testing.T) {
 			// Act.
 			out, err := f.invoke(t, "patch")
 			// Assert.
-			if err == nil || command(t, f.repo, nil, "git", "ls-remote", "--refs", f.remote) != f.initialRefs {
+			if err == nil || !strings.Contains(out, reason) ||
+				command(t, f.repo, nil, "git", "ls-remote", "--refs", f.remote) != f.initialRefs {
 				t.Fatalf("preflight: %v %s", err, out)
 			}
 			entries, err := os.ReadDir(filepath.Join(f.repo, ".git/library-releases"))
