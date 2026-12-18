@@ -53,10 +53,12 @@ failure returned an empty snapshot and left generation zero.
 
 **Use the Go reducer — yes. Program execution — no.** TestLabReduction takes
 the already selected rows from toolkits/document TestExtractCSV_Success.
-The comparison uses one JSON array of two individual row results versus one
-summary. Over 10,000 iterations per path, local validation, summing and
-encoding averaged 493 ns for 81 bytes and 318 ns for 21 bytes respectively.
-Both outputs decoded to two IDs [1, 3] and exact sum 6. Missing, duplicate or
+Each path validates the same selection before encoding. Over 10,000 iterations
+per path the two independent JSON encodings averaged 842 ns per pair for
+39 + 39 = 78 bytes. Summing and encoding one report took 313 ns for 21 bytes
+including validation. After timing, both individual results were decoded
+separately and checked against the source. Their IDs [1, 3] and exact sum 6
+matched the decoded report. Missing, duplicate or
 foreign rows failed without a report. The fixture assumes ordered IDs and
 nonnegative integral amounts. It excludes extraction, network and model time.
 The host owns provenance and must authorize the source before passing rows.
