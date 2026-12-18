@@ -9,6 +9,7 @@ import (
 	"mime"
 	"strings"
 	"sync"
+	"unicode/utf8"
 
 	"github.com/modelcontextprotocol/go-sdk/jsonrpc"
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
@@ -23,7 +24,10 @@ const exportJSONKind = "export JSON"
 // ExportConfig defines one immutable authority/catalog boundary. The host uses
 // a separate SDK Server per tenant/scope via its HTTP handler or STDIO connection.
 type ExportConfig struct {
-	Names          []string
+	Names []string
+	// Annotations selects optional display hints by exported name. Boolean hints
+	// preserve presence. Neither discovery nor invocation derives access from them.
+	Annotations    map[string]map[string]any
 	Implementation *sdk.Implementation
 	ServerOptions  *sdk.ServerOptions
 	// Resolve authenticates from transport context, never from arguments/_meta.
@@ -71,6 +75,11 @@ func Export(view *toolsy.RegistryView, config ExportConfig) (*sdk.Server, error)
 	if err != nil {
 		return nil, err
 	}
+	annotations, err := exportAnnotations(selected, config.Annotations)
+	if err != nil {
+		return nil, err
+	}
+	config.Annotations = nil
 	fileTools := make(map[string]struct{})
 	for _, entry := range selected {
 		if entry.files != nil {
@@ -96,7 +105,8 @@ func Export(view *toolsy.RegistryView, config ExportConfig) (*sdk.Server, error)
 			if err != nil {
 				return nil, mapExportError(ctx, req, err, config)
 			}
-			return filterFileTools(req, result, fileTools), nil
+			page := filterFileTools(req, result, fileTools)
+			return annotatePage(page, annotations), nil
 		}
 	})
 	for _, entry := range selected {
@@ -125,6 +135,81 @@ func Export(view *toolsy.RegistryView, config ExportConfig) (*sdk.Server, error)
 		)
 	}
 	return server, nil
+}
+
+func exportAnnotations(
+	selected []exportEntry,
+	requested map[string]map[string]any,
+) (map[string]json.RawMessage, error) {
+	projections := make(map[string]json.RawMessage, len(requested))
+	for _, entry := range selected {
+		name := entry.manifest.Name
+		fields, ok := requested[name]
+		if !ok {
+			continue
+		}
+		if !validAnnotations(fields) {
+			return nil, &BridgeError{Kind: "invalid export annotations", Cause: ErrUnsupported}
+		}
+		raw, err := json.Marshal(fields)
+		if err != nil {
+			return nil, err
+		}
+		projections[name] = raw
+	}
+	if len(projections) != len(requested) {
+		return nil, &BridgeError{Kind: "annotations outside selection", Cause: ErrUnsupported}
+	}
+	return projections, nil
+}
+
+func validAnnotations(fields map[string]any) bool {
+	for key, value := range fields {
+		switch key {
+		case "title":
+			title, ok := value.(string)
+			if !ok || !utf8.ValidString(title) {
+				return false
+			}
+		case "readOnlyHint", "idempotentHint", "destructiveHint", "openWorldHint":
+			if _, ok := value.(bool); !ok {
+				return false
+			}
+		default:
+			return false
+		}
+	}
+	return len(fields) > 0
+}
+
+// Shadow only the JSON fields whose SDK representation loses presence.
+// Embedding preserves result type negotiation, metadata, TTL and cursor.
+type annotatedTool struct {
+	*sdk.Tool
+
+	Annotations json.RawMessage `json:"annotations,omitempty"`
+}
+
+type annotatedPage struct {
+	*sdk.ListToolsResult
+
+	Tools []any `json:"tools"`
+}
+
+func annotatePage(result sdk.Result, annotations map[string]json.RawMessage) sdk.Result {
+	list, ok := result.(*sdk.ListToolsResult)
+	if !ok || len(annotations) == 0 {
+		return result
+	}
+	tools := make([]any, 0, len(list.Tools))
+	for _, tool := range list.Tools {
+		if raw, configured := annotations[tool.Name]; configured {
+			tools = append(tools, annotatedTool{Tool: tool, Annotations: raw})
+		} else {
+			tools = append(tools, tool)
+		}
+	}
+	return &annotatedPage{ListToolsResult: list, Tools: tools}
 }
 
 type exportEntry struct {

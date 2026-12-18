@@ -5,6 +5,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 
@@ -43,12 +44,17 @@ func run(ctx context.Context) error {
 		view,
 		bridge.ExportConfig{
 			Names:          []string{echoName},
+			Annotations:    map[string]map[string]any{echoName: {"readOnlyHint": true, "destructiveHint": false}},
 			Implementation: &sdk.Implementation{Name: "export", Version: "1"},
 			Resolve: func(context.Context, sdk.Request) (toolsy.CallContext, error) {
 				return toolsy.NewCallContext("fixture-user", "fixture-scope"), nil // Host-owned authenticated identity.
 			},
 		},
 	)
+	if errors.Is(err, bridge.ErrUnsupported) {
+		// Stop before serving a partial catalog. Check annotations and tool contracts.
+		return fmt.Errorf("unsupported export configuration: %w", err)
+	}
 	if err != nil {
 		return err
 	}

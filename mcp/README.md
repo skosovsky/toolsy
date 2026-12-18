@@ -126,6 +126,26 @@ not itself an approval engine. Binary/application attachments and other audience
 need an explicit projection. Collection is bounded (1024 chunks, 8 MiB data by
 default). Delivery failure after an effect never causes adapter retry/resend.
 
+### Exact annotations on tools/list
+
+Set `ExportConfig.Annotations` to a partial `map[string]map[string]any` keyed
+by selected tool name. Each entry is a nonempty object containing any of
+`readOnlyHint`, `destructiveHint`, `openWorldHint`, `idempotentHint` (Go bool)
+and `title` (UTF-8 string). A missing key stays absent. Both false and true
+are explicit values. Nil or empty outer maps leave the SDK result unchanged.
+Export copies the configuration and rejects unknown or unselected names, empty
+entries, unknown keys and invalid values with ErrUnsupported before registration.
+Hints convey no authority, approval or retry permission.
+
+SDK v1.9.1 adds false values when re-encoding ToolAnnotations. Export instead
+projects the filtered page in receiving middleware. With annotations enabled,
+outer middleware must handle sdk.Result without asserting *sdk.ListToolsResult.
+Compare raw JSON result.tools against [the sample contract](testdata/annotations.json)
+and your own catalog on each transport and scope, including Files pagination.
+A typed client round trip can hide missing fields. Each application owner should
+remove local projection middleware only after verifying an exact match on a
+separate server with that middleware disabled.
+
 ### Receiving inline files
 
 Set `ExportConfig.MaxInlineFileBytes` to a positive decoded-byte budget per call.

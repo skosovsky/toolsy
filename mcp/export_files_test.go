@@ -74,11 +74,12 @@ func TestExportInlineFilesHTTP(t *testing.T) {
 }
 
 type filesTestAuthority struct {
-	resolve  func(context.Context, sdk.Request) (toolsy.CallContext, error)
-	deny     bool
-	approval bool
-	schema   []byte
-	pageSize int
+	annotations map[string]map[string]any
+	resolve     func(context.Context, sdk.Request) (toolsy.CallContext, error)
+	deny        bool
+	approval    bool
+	schema      []byte
+	pageSize    int
 }
 
 func newFilesTestHost(
@@ -141,6 +142,7 @@ func newFilesTestHost(
 	}
 	server, err := Export(view, ExportConfig{
 		Names:              []string{"inspect", "plain"},
+		Annotations:        authority.annotations,
 		Implementation:     &sdk.Implementation{Name: "inspect", Version: "1"},
 		Resolve:            authority.resolve,
 		MaxInlineFileBytes: limit,
@@ -410,6 +412,9 @@ func TestExportInlineFilesLimitsAndAuthorityHTTP(t *testing.T) {
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
+			tc.authority.annotations = map[string]map[string]any{
+				"inspect": {"readOnlyHint": true, "idempotentHint": true},
+			}
 			host := newFilesTestHost(t, 6, tc.limit, &calls, tc.authority)
 			request := params
 			if tc.name == "hidden scope tool" {
@@ -482,7 +487,16 @@ func TestExportInlineFilesAnyOfHTTP(t *testing.T) {
 func TestExportInlineFilesFiltersListByCapabilityHTTP(t *testing.T) {
 	// Arrange: pagination with the file tool on the first page.
 	var calls atomic.Int32
-	host := newFilesTestHost(t, 6, 1024, &calls, filesTestAuthority{pageSize: 1})
+	host := newFilesTestHost(
+		t,
+		6,
+		1024,
+		&calls,
+		filesTestAuthority{
+			pageSize:    1,
+			annotations: map[string]map[string]any{"inspect": {"readOnlyHint": true}, "plain": {"readOnlyHint": false}},
+		},
+	)
 
 	// Act: the same first page is requested by clients with and without Files.
 	status, announced := sendFilesRPC(t, host, "tools/list", `{}`, true)
@@ -492,6 +506,8 @@ func TestExportInlineFilesFiltersListByCapabilityHTTP(t *testing.T) {
 
 	// Assert: the unannounced page is filtered without losing its cursor.
 	require.Contains(t, announced, `"name":"inspect"`)
+	require.Contains(t, announced, `"annotations":{"readOnlyHint":true}`)
+	require.JSONEq(t, "[]", catalogTools(t, absent))
 	var envelope struct {
 		Result sdk.ListToolsResult `json:"result"`
 	}
@@ -508,6 +524,7 @@ func TestExportInlineFilesFiltersListByCapabilityHTTP(t *testing.T) {
 	)
 	require.Equal(t, http.StatusOK, status, plain)
 	require.Contains(t, plain, `"name":"plain"`)
+	require.Contains(t, plain, `"annotations":{"readOnlyHint":false}`)
 }
 
 func TestExportInlineFilesPreservesSchemaAndChecksLocalRefHTTP(t *testing.T) {

@@ -1,0 +1,92 @@
+{
+  "plain": [
+    {
+      "name": "departments",
+      "description": "Departments",
+      "inputSchema": {
+        "type": "object"
+      }
+    },
+    {
+      "name": "status",
+      "description": "Status",
+      "inputSchema": {
+        "type": "object"
+      }
+    },
+    {
+      "name": "stores",
+      "description": "Stores",
+      "inputSchema": {
+        "type": "object"
+      }
+    }
+  ],
+  "scoped": [
+    {
+      "name": "departments",
+      "description": "Departments",
+      "inputSchema": {
+        "type": "object"
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false
+      }
+    },
+    {
+      "name": "status",
+      "description": "Status",
+      "inputSchema": {
+        "type": "object"
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false
+      }
+    },
+    {
+      "name": "stores",
+      "description": "Stores",
+      "inputSchema": {
+        "type": "object"
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false
+      }
+    }
+  ],
+  "explicit": [
+    {
+      "name": "departments",
+      "description": "Departments",
+      "inputSchema": {
+        "type": "object"
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "idempotentHint": false
+      }
+    },
+    {
+      "name": "status",
+      "description": "Status",
+      "inputSchema": {
+        "type": "object"
+      },
+      "annotations": {
+        "idempotentHint": true,
+        "openWorldHint": false,
+        "title": "Status"
+      }
+    },
+    {
+      "name": "stores",
+      "description": "Stores",
+      "inputSchema": {
+        "type": "object"
+      }
+    }
+  ]
+}
