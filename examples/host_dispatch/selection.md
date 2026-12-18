@@ -7,8 +7,9 @@ Tags covered 7/27 (25.92%, truncated). Individual coverage was 26/33
 267,454 bytes at 100 and from 10,593,506 to 2,422,054 at 1000. The seven
 misses per size were Russian branch-number requests. For example, in
 `покажи сводку филиала 0019` the number is a separate term, while
-`report_0019` is a whole name token. Identical descriptions and tags leave
-a lexical tie. No post-evaluation retuning was performed.
+`report_0019` is a whole name token. The tag `сводка` does not match the inflected
+`сводку`, and the shared English descriptions match no terms. All scores
+were zero, producing seven empty results per size before sorting. No post-evaluation retuning was performed.
 
 Both source and local denial tests observed zero unauthorized disclosures
 and executions, including guessed names, role change, restoration, SDK
