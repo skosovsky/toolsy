@@ -95,3 +95,29 @@ walking only for these supported constructor/native wrapper paths after updating
 to the verified release recorded in the input-admission task. Custom wrappers need
 the explicit port first; raw passthrough is not a validation success. Core adds no
 Guardy/Prompty imports and does not own Kosmify's batch orchestration.
+
+## Registry view authority and persistence
+
+`Subset()`, a nil or empty variadic list and a view with omitted, nil or
+empty `ToolNames` select zero tools. Duplicate names select a single tool.
+An unknown name or a missing `RequiredToolNames` member fails construction.
+Use the root directly for full access, or explicitly select `reg.ToolNames()`.
+Only the executor selects the catalog. `NewRunEnv(s)` supplies state and
+dependencies. It cannot narrow a root call or grant a view any extra tools.
+
+`RegistryView.Execute`, `ExecuteIter` and `ExecuteBatchStream` enforce the
+same view and registry policies. A batch can return nil while delivering
+one `IsError` chunk per forbidden call. A consumer abort cancels siblings.
+The root and its views share shutdown and background work tracking.
+Use sequential `Session.Execute` calls for run policy and attempt accounting.
+An empty `AllowedTools` adds no filter. `CatalogRequiredTools` checks presence
+at construction. Neither field revokes the capabilities of a view.
+
+A real view carries a content-derived ID and a sorted list of visible names.
+An empty selection serializes as `"tool_names":[]`, including both copies
+in a checkpoint. A root binding has a zero view with no ID. Missing or null
+lists in an identified view, a changed ID, conflicting bindings or changes
+in manifests, policy identity or state schema prevent restoration. Keep old
+null lists out of runtime restore. Use an offline migration during a write
+pause. A digest identifies content, it does not authenticate stored data.
+Read permissions and limits from a trusted current source before dispatch.

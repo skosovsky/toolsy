@@ -1,6 +1,7 @@
 package toolsy
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"slices"
@@ -35,6 +36,23 @@ type SessionBinding struct {
 type SessionCheckpoint struct {
 	Binding  SessionBinding  `json:"binding"`
 	Snapshot SessionSnapshot `json:"snapshot"`
+}
+
+// UnmarshalJSON checks both copies before exposing a checkpoint to the caller.
+func (c *SessionCheckpoint) UnmarshalJSON(data []byte) error {
+	type wire SessionCheckpoint
+	var next wire
+	if err := json.Unmarshal(data, &next); err != nil {
+		return err
+	}
+	if next.Snapshot.version <= 0 {
+		return NewValidationError("checkpoint snapshot is required")
+	}
+	if err := validateSessionBindingCompatible(next.Binding, next.Snapshot.binding); err != nil {
+		return err
+	}
+	*c = SessionCheckpoint(next)
+	return nil
 }
 
 // Binding returns the current execution binding for this session.
@@ -138,7 +156,26 @@ func newSessionBinding(reg *Registry, opts sessionOptions) (SessionBinding, erro
 	}, nil
 }
 
+func (b SessionBinding) validateView() error {
+	if b.View.isRoot() {
+		return nil
+	}
+	if err := b.View.validateIdentity(); err != nil {
+		return err
+	}
+	if b.ToolNames == nil || !slices.Equal(b.ToolNames, b.View.ToolNames) || b.ManifestDigest != b.View.ManifestDigest {
+		return newSessionBindingMismatchError("view catalog mismatch", "view")
+	}
+	return nil
+}
+
 func validateSessionBindingCompatible(want SessionBinding, got SessionBinding) error {
+	if err := want.validateView(); err != nil {
+		return err
+	}
+	if err := got.validateView(); err != nil {
+		return err
+	}
 	if want.ManifestDigest != got.ManifestDigest {
 		return newSessionBindingMismatchError("manifest digest mismatch", "manifest_digest")
 	}
@@ -160,7 +197,7 @@ func validateSessionBindingCompatible(want SessionBinding, got SessionBinding) e
 func cloneSessionBinding(in SessionBinding) SessionBinding {
 	out := in
 	out.View = cloneRegistryViewSnapshot(in.View)
-	out.ToolNames = append([]string(nil), in.ToolNames...)
+	out.ToolNames = slices.Clone(in.ToolNames)
 	return out
 }
 

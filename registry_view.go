@@ -10,9 +10,13 @@ import (
 	"hash"
 	"iter"
 	"slices"
+	"strings"
+
+	"github.com/skosovsky/toolsy/internal/jsonschemax"
 )
 
 // RegistryViewSpec describes a durable capability view over a root registry.
+// Omitted, nil and empty ToolNames grant no tools. Use reg.ToolNames() for all.
 type RegistryViewSpec struct {
 	ToolNames         []string
 	RequiredToolNames []string
@@ -50,9 +54,6 @@ func (r *Registry) View(spec RegistryViewSpec) (*RegistryView, error) {
 	if spec.Policy == nil && spec.PolicyID != "" {
 		return nil, NewValidationError("registry view policy is required when policy id is set")
 	}
-	if spec.ToolNames == nil {
-		spec.ToolNames = r.ToolNames()
-	}
 	subset, err := r.subsetWithPolicy(nil, spec.ToolNames...)
 	if err != nil {
 		return nil, err
@@ -84,11 +85,8 @@ func (r *Registry) RestoreView(
 	if policy != nil && isNilValue(policy) {
 		return nil, fmt.Errorf("%w: nil restore policy", ErrPolicyConfiguration)
 	}
-	if snapshot.ID == "" {
-		return nil, newRegistryViewSnapshotMismatchError("missing id", "id")
-	}
-	if snapshot.ManifestDigest == "" {
-		return nil, newRegistryViewSnapshotMismatchError("missing manifest digest", "manifest_digest")
+	if err := snapshot.validateIdentity(); err != nil {
+		return nil, err
 	}
 	restorePolicyID := ""
 	if len(policyID) > 0 {
@@ -134,10 +132,7 @@ func (v *RegistryView) Snapshot() RegistryViewSnapshot {
 	if v == nil {
 		return RegistryViewSnapshot{}
 	}
-	out := v.snapshot
-	out.ToolNames = append([]string(nil), v.snapshot.ToolNames...)
-	out.RequiredToolNames = append([]string(nil), v.snapshot.RequiredToolNames...)
-	return out
+	return cloneRegistryViewSnapshot(v.snapshot)
 }
 
 // ToolNames returns the tools visible through the view.
@@ -202,6 +197,15 @@ func (v *RegistryView) ExecuteIter(ctx context.Context, call ToolCall) iter.Seq2
 	}
 }
 
+// ExecuteBatchStream applies this view's visibility and policy to each parallel call.
+// Check Chunk.IsError even on nil return. Use Session.Execute for session limits.
+func (v *RegistryView) ExecuteBatchStream(ctx context.Context, calls []ToolCall, yield func(Chunk) error) error {
+	if v == nil || v.reg == nil {
+		return NewRegistryStateError()
+	}
+	return v.reg.ExecuteBatchStream(ctx, calls, yield)
+}
+
 // NewSession creates a session bound to this view's registry.
 func (v *RegistryView) NewSession(opts ...SessionOption) (*Session, error) {
 	if v == nil || v.reg == nil {
@@ -235,8 +239,7 @@ func (v *RegistryView) Shutdown(ctx context.Context) error {
 }
 
 func newRegistryViewSnapshot(spec RegistryViewSpec, reg *Registry) (RegistryViewSnapshot, error) {
-	names := append([]string(nil), spec.ToolNames...)
-	slices.Sort(names)
+	names := reg.ToolNames()
 	required := append([]string(nil), spec.RequiredToolNames...)
 	slices.Sort(required)
 	manifestDigest, err := registryManifestDigest(reg)
@@ -258,6 +261,77 @@ func newRegistryViewSnapshot(spec RegistryViewSpec, reg *Registry) (RegistryView
 	}
 	snapshot.ID = id
 	return snapshot, nil
+}
+
+func (s RegistryViewSnapshot) isRoot() bool {
+	return s.ID == "" && s.ManifestDigest == "" && s.PolicyDigest == "" &&
+		s.ToolNames == nil && s.RequiredToolNames == nil && s.Owner == "" && s.Reason == ""
+}
+
+func (s RegistryViewSnapshot) validateIdentity() error {
+	if s.ID == "" {
+		return newRegistryViewSnapshotMismatchError("missing id", "id")
+	}
+	if s.ManifestDigest == "" {
+		return newRegistryViewSnapshotMismatchError("missing manifest digest", "manifest_digest")
+	}
+	if s.ToolNames == nil {
+		return newRegistryViewSnapshotMismatchError("missing tool names", "tool_names")
+	}
+	id, err := registryViewSnapshotID(s)
+	if err != nil {
+		return err
+	}
+	if id != s.ID {
+		return newRegistryViewSnapshotMismatchError("id mismatch", "id")
+	}
+	return nil
+}
+
+// Reject duplicate keys and case aliases before encoding/json can merge them.
+func checkViewNames(data []byte) error {
+	value, err := jsonschemax.Decode(data)
+	if err != nil {
+		return newRegistryViewSnapshotMismatchError("invalid view JSON", "view")
+	}
+	fields, _ := value.(map[string]any)
+	for key := range fields {
+		if key != "tool_names" && strings.EqualFold(key, "tool_names") {
+			return newRegistryViewSnapshotMismatchError("invalid tool names field", "tool_names")
+		}
+	}
+	names, ok := fields["tool_names"].([]any)
+	if !ok {
+		return newRegistryViewSnapshotMismatchError("missing tool names", "tool_names")
+	}
+	for _, name := range names {
+		if _, ok := name.(string); !ok {
+			return newRegistryViewSnapshotMismatchError("invalid tool name", "tool_names")
+		}
+	}
+	return nil
+}
+
+// UnmarshalJSON preserves the distinction between a root binding and an
+// identified view. Decode into fresh storage so omitted fields cannot inherit
+// an earlier list or ID from a reused destination.
+func (s *RegistryViewSnapshot) UnmarshalJSON(data []byte) error {
+	type wire RegistryViewSnapshot
+	var value wire
+	if err := json.Unmarshal(data, &value); err != nil {
+		return err
+	}
+	next := RegistryViewSnapshot(value)
+	if !next.isRoot() {
+		if err := checkViewNames(data); err != nil {
+			return err
+		}
+		if err := next.validateIdentity(); err != nil {
+			return err
+		}
+	}
+	*s = next
+	return nil
 }
 
 func registryViewSnapshotID(snapshot RegistryViewSnapshot) (string, error) {
@@ -350,8 +424,8 @@ func writeDigestJSON(h hash.Hash, v any) error {
 
 func cloneRegistryViewSnapshot(snapshot RegistryViewSnapshot) RegistryViewSnapshot {
 	out := snapshot
-	out.ToolNames = append([]string(nil), snapshot.ToolNames...)
-	out.RequiredToolNames = append([]string(nil), snapshot.RequiredToolNames...)
+	out.ToolNames = slices.Clone(snapshot.ToolNames)
+	out.RequiredToolNames = slices.Clone(snapshot.RequiredToolNames)
 	return out
 }
 

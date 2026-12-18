@@ -1075,6 +1075,13 @@ func TestRegistry_ExecuteBatchStream_MissingToolYieldErrorReturnsStreamAborted(t
 }
 
 func TestRegistry_ExecuteBatchStream_StreamAbortCancelsSiblings(t *testing.T) {
+	t.Run("root", func(t *testing.T) { checkBatchStreamAbortCancelsSiblings(t, false) })
+	t.Run("view", func(t *testing.T) { checkBatchStreamAbortCancelsSiblings(t, true) })
+}
+
+func checkBatchStreamAbortCancelsSiblings(t *testing.T, useView bool) {
+	t.Helper()
+	// Arrange.
 	startedSecond := make(chan struct{})
 	var secondCanceled atomic.Bool
 
@@ -1096,8 +1103,15 @@ func TestRegistry_ExecuteBatchStream_StreamAbortCancelsSiblings(t *testing.T) {
 	)
 	reg := mustBuildRegistry(t, []Tool{tool})
 
+	var executor scopedExecutor = reg
+	if useView {
+		view, viewErr := reg.View(RegistryViewSpec{ToolNames: reg.ToolNames()})
+		require.NoError(t, viewErr)
+		executor = view
+	}
+	// Act.
 	var chunks []Chunk
-	err := reg.ExecuteBatchStream(
+	err := executor.ExecuteBatchStream(
 		context.Background(),
 		[]ToolCall{
 			{ToolName: "batch_abort", Input: ToolInput{CallID: "c1", ArgsJSON: []byte(`{}`)}},
@@ -1108,6 +1122,7 @@ func TestRegistry_ExecuteBatchStream_StreamAbortCancelsSiblings(t *testing.T) {
 			return errors.New("client closed")
 		},
 	)
+	// Assert.
 	require.Error(t, err)
 	require.ErrorIs(t, err, ErrStreamAborted)
 	require.Len(t, chunks, 1)
@@ -1352,6 +1367,13 @@ func TestRegistry_Shutdown_NoRaceWithConcurrentExecute(t *testing.T) {
 }
 
 func TestRegistry_ExecuteBatchStream_AsyncToolsShutdownWaitsBackground(t *testing.T) {
+	t.Run("root", func(t *testing.T) { checkBatchAsyncToolsShutdownWaitsBackground(t, false) })
+	t.Run("view", func(t *testing.T) { checkBatchAsyncToolsShutdownWaitsBackground(t, true) })
+}
+
+func checkBatchAsyncToolsShutdownWaitsBackground(t *testing.T, useView bool) {
+	t.Helper()
+	// Arrange.
 	block1 := make(chan struct{})
 	block2 := make(chan struct{})
 	var started1, started2 atomic.Bool
@@ -1375,10 +1397,18 @@ func TestRegistry_ExecuteBatchStream_AsyncToolsShutdownWaitsBackground(t *testin
 	reg, err := NewRegistryBuilder().
 		Add(AsAsyncTool(tool1), AsAsyncTool(tool2)).
 		Build()
+	// Assert.
 	require.NoError(t, err)
 
+	var executor scopedExecutor = reg
+	if useView {
+		view, viewErr := reg.View(RegistryViewSpec{ToolNames: reg.ToolNames()})
+		require.NoError(t, viewErr)
+		executor = view
+	}
+	// Act.
 	var chunks []Chunk
-	err = reg.ExecuteBatchStream(
+	err = executor.ExecuteBatchStream(
 		context.Background(),
 		[]ToolCall{
 			{ToolName: "async_batch_a", Input: ToolInput{CallID: "c1", ArgsJSON: []byte(`{}`)}},

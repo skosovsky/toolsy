@@ -12,6 +12,7 @@ import (
 // Semantics:
 //   - ForcedTool: every Execute must target this tool name.
 //   - AllowedTools: when non-empty, Execute tool name must be in this whitelist.
+//     An empty list adds no filter. Revoke all tools with an empty view.
 //   - CatalogRequiredTools: these names must exist in the visible session catalog
 //     at construction; this does not require calling them or restrict call selection.
 type RunPolicy struct {

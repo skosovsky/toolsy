@@ -257,6 +257,8 @@ Clear break: replace `RequiredTools` with `CatalogRequiredTools` for presence in
 the visible session catalog. Missing names fail construction with
 TOOLS_CONTRACT_MISSING before codec freeze. It never restricts calls. To preserve
 the old RequiredTools-only whitelist behavior, migrate that list to AllowedTools.
+An empty AllowedTools list leaves the current catalog visible. Revoke all
+access with an empty RegistryView, including on recovery.
 Catalog requirements may be outside AllowedTools and ForcedTool. ForcedTool still
 must be in AllowedTools when the latter is nonempty. Registry/View capability
 policy remains an independent boundary.

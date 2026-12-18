@@ -349,6 +349,9 @@ func NewSessionSnapshotFromJSON(data []byte) (SessionSnapshot, error) {
 			fmt.Errorf("toolsy: invalid session snapshot: %w", err),
 		)
 	}
+	if err := wire.Binding.validateView(); err != nil {
+		return SessionSnapshot{}, NewSnapshotHydrationError("invalid session binding", err)
+	}
 	if wire.Version <= 0 {
 		return SessionSnapshot{}, NewSnapshotHydrationError(
 			"session snapshot version is required",

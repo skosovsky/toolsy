@@ -167,6 +167,36 @@ The built registry is read-only for runtime calls (`Execute`, `ExecuteIter`, `Ex
 
 ### Contract scoping and validation
 
+Build the catalog from the host's current permissions. A nil or empty
+`approved` list selects zero tools, just like `reg.Subset()` and
+`reg.View(toolsy.RegistryViewSpec{})`. For full access use the root or
+explicitly pass `ToolNames: reg.ToolNames()`.
+
+```go
+view, err := reg.View(toolsy.RegistryViewSpec{ToolNames: approved})
+if err != nil {
+    return err
+}
+session, err := view.NewSession(toolsy.WithMaxCalls(1))
+if err != nil {
+    return err
+}
+for _, call := range calls {
+    call.Env = toolsy.NewRunEnv(session)
+    if err := session.Execute(ctx, call, yield); err != nil {
+        return err
+    }
+}
+```
+
+For parallel calls within the same static permissions, use
+`view.ExecuteBatchStream(ctx, calls, yield)` and check each chunk's
+`IsError` flag even when the batch returns nil. Only session execution
+charges the session budget. Passing a session environment to the root
+still uses root permissions. See [view persistence](docs/public-api-contracts.md#registry-view-authority-and-persistence).
+
+### Manifest validation
+
 ```go
 // Lightweight manifest-only check (no Registry.Build required):
 ms, err := toolsy.NewManifestSet(toolA, toolB)
@@ -194,7 +224,7 @@ if err != nil {
     return err
 }
 
-ms, err := profileView.ManifestSet()
+ms, err = profileView.ManifestSet()
 if err != nil {
     return err
 }

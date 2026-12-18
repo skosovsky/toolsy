@@ -31,3 +31,17 @@ separate renderer. A reducer must support a durable outbox/atomic state boundary
 before a host can promise exactly-once reducer effects across crashes. The memory
 store used here provides no process durability; reopen tests use the bounded local
 file journal. Neither store provides distributed exactly-once external effects.
+
+## Recheck access on recovery
+
+Run `go test -race -run TestRefreshAfterRestore ./examples/host_dispatch`.
+In [recovery.go](recovery.go) the host validates a trusted checkpoint for a
+plain view, then reloads permissions and remaining calls for the authenticated
+subject and workspace. An exhausted budget stops dispatch because
+`WithMaxCalls(0)` would be unlimited. The host must reserve the budget across
+restarts. Publish only the returned view's manifests and call the returned
+session sequentially. A valid old checkpoint can still include a revoked
+`pay`. Changed permissions start a fresh session without carrying state
+across scopes. An unchanged view resumes state under the new limit. This
+example has no custom policy, codecs or required tools. For a policy-bound
+view the host must also supply the current policy and its stable ID.

@@ -107,7 +107,9 @@ func (s *Session) Track() *SessionTrack {
 	return s.track
 }
 
-// Execute runs one tool call through the session budget tracker.
+// Execute applies the session's bound registry, run policy and call limit.
+// To account for every call, invoke Execute sequentially. Passing NewRunEnv(s)
+// to a registry or view does not apply session admission or narrow its scope.
 // When call.Env is non-nil, it must be created with NewRunEnv(s) for this session (see ValidateRunEnvSession).
 // call.Env may be nil for DI-only paths. Optional state reads report a missing
 // value; required SetState writes return an error without a usable session.

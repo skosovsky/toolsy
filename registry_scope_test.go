@@ -1,0 +1,335 @@
+package toolsy
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"iter"
+	"strings"
+	"sync/atomic"
+	"testing"
+
+	"github.com/stretchr/testify/require"
+)
+
+type scopedExecutor interface {
+	ToolNames() []string
+	ManifestSet() (ManifestSet, error)
+	Execute(context.Context, ToolCall, func(Chunk) error) error
+	ExecuteIter(context.Context, ToolCall) iter.Seq2[Chunk, error]
+	ExecuteBatchStream(context.Context, []ToolCall, func(Chunk) error) error
+}
+
+func payRegistry(t *testing.T) (*Registry, *atomic.Int32) {
+	t.Helper()
+	effects := new(atomic.Int32)
+	pay, err := NewTool("pay", "record", func(context.Context, *RunEnv, struct{}) (string, error) {
+		effects.Add(1)
+		return "paid", nil
+	})
+	require.NoError(t, err)
+	return mustBuildRegistry(t, []Tool{pay}), effects
+}
+
+func payRequest(id string) ToolCall {
+	return ToolCall{ToolName: "pay", Input: ToolInput{CallID: id, ArgsJSON: []byte("{}")}}
+}
+
+func TestExplicitViewScope(t *testing.T) {
+	for _, name := range []string{"absent", "nil", "empty", "zero view", "empty view", "allowed", "all", "duplicate", "policy"} {
+		t.Run(name, func(t *testing.T) {
+			// Arrange.
+			reg, effects := payRegistry(t)
+			var exec scopedExecutor
+			var err error
+			var approved []string
+			switch name {
+			case "absent":
+				exec, err = reg.Subset()
+			case "nil":
+				exec, err = reg.Subset(approved...)
+			case "empty":
+				exec, err = reg.Subset([]string{}...)
+			case "zero view":
+				exec, err = reg.View(RegistryViewSpec{})
+			case "empty view":
+				exec, err = reg.View(RegistryViewSpec{ToolNames: []string{}})
+			case "allowed":
+				exec, err = reg.View(RegistryViewSpec{ToolNames: []string{"pay"}})
+			case "all":
+				exec, err = reg.View(RegistryViewSpec{ToolNames: reg.ToolNames()})
+			case "duplicate":
+				exec, err = reg.Subset("pay", "pay")
+			case "policy":
+				exec, err = reg.View(
+					RegistryViewSpec{
+						ToolNames: reg.ToolNames(),
+						PolicyID:  "blocked",
+						Policy: PolicyFunc(
+							func(context.Context, PolicyRequest) Decision { return DenyDecision("revoked") },
+						),
+					},
+				)
+			}
+			require.NoError(t, err)
+			visible := name == "allowed" || name == "all" || name == "duplicate" || name == "policy"
+			checkPayScope(t, exec, effects, visible, visible && name != "policy")
+		})
+	}
+}
+
+func checkPayScope(t *testing.T, exec scopedExecutor, effects *atomic.Int32, visible, allowed bool) {
+	t.Helper()
+	// Act.
+	ms, err := exec.ManifestSet()
+	require.NoError(t, err)
+	single := exec.Execute(t.Context(), payRequest("single"), func(Chunk) error { return nil })
+	var iterErr error
+	for _, e := range exec.ExecuteIter(t.Context(), payRequest("iter")) {
+		iterErr = errors.Join(iterErr, e)
+	}
+	var batch []Chunk
+	batchErr := exec.ExecuteBatchStream(
+		t.Context(),
+		[]ToolCall{payRequest("one"), payRequest("two")},
+		func(c Chunk) error { batch = append(batch, c); return nil },
+	)
+	// Assert.
+	require.Equal(t, visible, ms.Has("pay"))
+	require.ElementsMatch(t, ms.Names(), exec.ToolNames())
+	if !visible {
+		require.Empty(t, exec.ToolNames())
+	}
+	require.NoError(t, batchErr)
+	require.Len(t, batch, 2)
+	require.ElementsMatch(t, []string{"one", "two"}, []string{batch[0].CallID, batch[1].CallID})
+	for _, c := range batch {
+		require.Equal(t, !allowed, c.IsError)
+	}
+	if allowed {
+		require.NoError(t, single)
+		require.NoError(t, iterErr)
+		require.EqualValues(t, 4, effects.Load())
+	} else {
+		require.Error(t, single)
+		require.Error(t, iterErr)
+		require.Zero(t, effects.Load())
+	}
+}
+
+func TestViewAuthorityAndSessionBudget(t *testing.T) {
+	// Arrange.
+	reg, effects := payRegistry(t)
+	empty, err := reg.View(RegistryViewSpec{})
+	require.NoError(t, err)
+	s, err := empty.NewSession()
+	require.NoError(t, err)
+	call := payRequest("scope")
+	call.Env = NewRunEnv(s)
+	yield := func(Chunk) error { return nil }
+	// Act / Assert. The same environment cannot transfer registry authority.
+	require.Error(t, s.Execute(t.Context(), call, yield))
+	var denied []Chunk
+	require.NoError(
+		t,
+		empty.ExecuteBatchStream(
+			t.Context(),
+			[]ToolCall{call},
+			func(c Chunk) error { denied = append(denied, c); return nil },
+		),
+	)
+	require.Len(t, denied, 1)
+	require.True(t, denied[0].IsError)
+	require.Zero(t, effects.Load())
+	require.NoError(t, reg.ExecuteBatchStream(t.Context(), []ToolCall{call}, yield))
+	require.EqualValues(t, 1, effects.Load())
+	full, err := reg.View(RegistryViewSpec{ToolNames: reg.ToolNames()})
+	require.NoError(t, err)
+	limited, err := full.NewSession(
+		WithRunPolicy(RunPolicy{AllowedTools: []string{}, CatalogRequiredTools: []string{"pay"}}),
+		WithMaxCalls(1),
+	)
+	require.NoError(t, err)
+	require.NoError(t, limited.Execute(t.Context(), payRequest("first"), yield))
+	require.ErrorIs(t, limited.Execute(t.Context(), payRequest("second"), yield), ErrMaxCallsExceeded)
+	require.EqualValues(t, 2, effects.Load())
+	_, err = empty.NewSession(WithRunPolicy(RunPolicy{CatalogRequiredTools: []string{"pay"}}))
+	require.Error(t, err)
+	_, err = reg.View(RegistryViewSpec{RequiredToolNames: []string{"pay"}})
+	require.Error(t, err)
+	_, err = reg.View(RegistryViewSpec{ToolNames: []string{"unknown"}})
+	require.Error(t, err)
+}
+
+func TestEmptyViewCheckpoint(t *testing.T) {
+	// Arrange.
+	reg, effects := payRegistry(t)
+	view, err := reg.View(RegistryViewSpec{ToolNames: []string{}})
+	require.NoError(t, err)
+	s, err := view.NewSession()
+	require.NoError(t, err)
+	cp, err := s.ExportCheckpoint()
+	require.NoError(t, err)
+	// Act.
+	raw, err := json.Marshal(cp)
+	require.NoError(t, err)
+	var saved SessionCheckpoint
+	require.NoError(t, json.Unmarshal(raw, &saved))
+	copyJSON, err := json.Marshal(view.Snapshot())
+	require.NoError(t, err)
+	var snapshot RegistryViewSnapshot
+	require.NoError(t, json.Unmarshal(copyJSON, &snapshot))
+	restored, err := reg.RestoreView(snapshot, nil)
+	require.NoError(t, err)
+	resumed, err := restored.NewSessionFromCheckpoint(saved)
+	require.NoError(t, err)
+	// Assert.
+	require.Contains(t, string(copyJSON), `"tool_names":[]`)
+	for _, binding := range []SessionBinding{saved.Binding, saved.Snapshot.Binding(), resumed.Binding()} {
+		require.Equal(t, view.Snapshot().ID, binding.View.ID)
+		require.Equal(t, []string{}, binding.View.ToolNames)
+		require.Equal(t, []string{}, binding.ToolNames)
+	}
+	require.Error(t, resumed.Execute(t.Context(), payRequest("resume"), func(Chunk) error { return nil }))
+	checkPayScope(t, restored, effects, false, false)
+	require.Error(t, resumed.Rebind(reg))
+	full, err := reg.View(RegistryViewSpec{ToolNames: reg.ToolNames()})
+	require.NoError(t, err)
+	require.Error(t, full.RebindSession(resumed))
+	_, err = full.NewSessionFromCheckpoint(cp)
+	require.Error(t, err)
+}
+
+func TestCheckpointRejectsMalformedView(t *testing.T) {
+	// Arrange.
+	reg, _ := payRegistry(t)
+	view, err := reg.View(RegistryViewSpec{ToolNames: []string{}})
+	require.NoError(t, err)
+	s, err := view.NewSession()
+	require.NoError(t, err)
+	cp, err := s.ExportCheckpoint()
+	require.NoError(t, err)
+	raw, err := json.Marshal(cp)
+	require.NoError(t, err)
+	for _, inner := range []bool{false, true} {
+		for name, value := range map[string]any{"null": nil, "missing": nil, "typed": 42, "full": []string{"pay"}, "owner": "changed", "manifest_digest": "stale", "policy_digest": "stale", "id": "wrong"} {
+			t.Run(name, func(t *testing.T) {
+				var doc map[string]any
+				require.NoError(t, json.Unmarshal(raw, &doc))
+				parent := doc
+				if inner {
+					parent = doc["snapshot"].(map[string]any)
+				}
+				obj := parent["binding"].(map[string]any)["view"].(map[string]any)
+				switch name {
+				case "missing":
+					delete(obj, "tool_names")
+				case "null", "typed", "full":
+					obj["tool_names"] = value
+				default:
+					obj[name] = value
+				}
+				// Act / Assert.
+				bad, marshalErr := json.Marshal(doc)
+				require.NoError(t, marshalErr)
+				var parsed SessionCheckpoint
+				require.Error(t, json.Unmarshal(bad, &parsed))
+				if inner {
+					wire, wireErr := json.Marshal(parent)
+					require.NoError(t, wireErr)
+					_, parseErr := NewSessionSnapshotFromJSON(wire)
+					require.Error(t, parseErr)
+				}
+			})
+		}
+	}
+}
+
+func TestRootAndViewBindingIntegrity(t *testing.T) {
+	// Arrange.
+	reg, _ := payRegistry(t)
+	root, err := NewSession(reg)
+	require.NoError(t, err)
+	cp, err := root.ExportCheckpoint()
+	require.NoError(t, err)
+	raw, err := json.Marshal(cp)
+	require.NoError(t, err)
+	var saved SessionCheckpoint
+	require.NoError(t, json.Unmarshal(raw, &saved))
+	// Act / Assert.
+	restored, err := NewSessionFromCheckpoint(reg, saved)
+	require.NoError(t, err)
+	require.Empty(t, restored.Binding().View.ID)
+	require.Nil(t, restored.Binding().View.ToolNames)
+	view, err := reg.View(RegistryViewSpec{ToolNames: reg.ToolNames(), RequiredToolNames: reg.ToolNames()})
+	require.NoError(t, err)
+	sess, err := view.NewSession()
+	require.NoError(t, err)
+	good, err := sess.ExportCheckpoint()
+	require.NoError(t, err)
+	copyView := view.Snapshot()
+	copyView.ToolNames[0] = "bad"
+	copyView.RequiredToolNames[0] = "bad"
+	require.Equal(t, []string{"pay"}, view.Snapshot().ToolNames)
+	require.Equal(t, []string{"pay"}, view.Snapshot().RequiredToolNames)
+	for name, change := range map[string]func(*SessionBinding){
+		"policy":   func(b *SessionBinding) { b.PolicyDigest = "changed" },
+		"schema":   func(b *SessionBinding) { b.StateSchemaDigest = "changed" },
+		"manifest": func(b *SessionBinding) { b.ManifestDigest = "changed" },
+		"names":    func(b *SessionBinding) { b.ToolNames[0] = "bad" },
+		"view":     func(b *SessionBinding) { b.View.ToolNames[0] = "bad" },
+		"required": func(b *SessionBinding) { b.View.RequiredToolNames[0] = "bad" },
+		"owner":    func(b *SessionBinding) { b.View.Owner = "bad" },
+	} {
+		t.Run(name, func(t *testing.T) {
+			bad := good
+			bad.Binding = good.Snapshot.Binding()
+			change(&bad.Binding)
+			_, restoreErr := view.NewSessionFromCheckpoint(bad)
+			require.Error(t, restoreErr)
+			require.Equal(t, good.Binding, good.Snapshot.Binding())
+		})
+	}
+}
+
+func TestCheckpointRejectsSwappedBinding(t *testing.T) {
+	// Arrange.
+	reg, _ := payRegistry(t)
+	var checkpoints []SessionCheckpoint
+	for _, owner := range []string{"first", "second"} {
+		v, err := reg.View(RegistryViewSpec{Owner: owner})
+		require.NoError(t, err)
+		s, err := v.NewSession()
+		require.NoError(t, err)
+		cp, err := s.ExportCheckpoint()
+		require.NoError(t, err)
+		checkpoints = append(checkpoints, cp)
+	}
+	// Act.
+	checkpoints[0].Binding = checkpoints[1].Binding
+	raw, err := json.Marshal(checkpoints[0])
+	require.NoError(t, err)
+	var parsed SessionCheckpoint
+	// Assert.
+	require.Error(t, json.Unmarshal(raw, &parsed))
+	require.Error(t, json.Unmarshal([]byte("{}"), &parsed))
+}
+
+func TestViewRequiresCanonicalList(t *testing.T) {
+	// Arrange.
+	reg, _ := payRegistry(t)
+	v, err := reg.View(RegistryViewSpec{})
+	require.NoError(t, err)
+	raw, err := json.Marshal(v.Snapshot())
+	require.NoError(t, err)
+	for _, field := range []string{`"TOOL_NAMES":[]`, `"tool_names":null,"tool_names":[]`, `"tool_names":[null]`} {
+		// Act.
+		bad := strings.Replace(string(raw), `"tool_names":[]`, field, 1)
+		dst := v.Snapshot()
+		// Assert.
+		require.Error(t, json.Unmarshal([]byte(bad), &dst))
+		require.Equal(t, v.Snapshot(), dst)
+	}
+	var nilView *RegistryView
+	require.Error(t, nilView.ExecuteBatchStream(t.Context(), nil, nil))
+}

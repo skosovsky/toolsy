@@ -232,6 +232,7 @@ func (r *Registry) ToolNames() []string {
 }
 
 // Subset returns a capability-backed registry view containing only the named tools from r.
+// No names (including a nil list) means no tools.
 // Duplicate names in allowedNames are ignored (silent dedup).
 // Returns an error if any name is not present in r (strict fail-fast).
 // The parent registry is not modified. Registry options (hooks, validator) are inherited.
@@ -661,6 +662,8 @@ func (r *Registry) runBatchStreamWorker(
 	r.handleBatchToolError(call, err, &summary, summaryReady, gate.safeYield, recordStreamAbort, suspendErr, suspendMu)
 }
 
+// ExecuteBatchStream uses the receiving registry, even when calls carry NewRunEnv(session).
+// Use RegistryView.ExecuteBatchStream to enforce a view or Session.Execute for attempt limits.
 // ExecuteBatchStream runs all calls in parallel and streams chunks via yield. Each chunk is
 // tagged with CallID and ToolName. Non-suspend execution failures (including pre-tool dispatch
 // errors and tool/middleware failures) are sent as Chunk with IsError: true; the method returns
