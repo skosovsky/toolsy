@@ -1,7 +1,7 @@
 package docker_test
 
 import (
-	sdk "github.com/docker/docker/client"
+	sdk "github.com/moby/moby/client"
 
 	"github.com/skosovsky/toolsy/adapters/sandbox/docker"
 )

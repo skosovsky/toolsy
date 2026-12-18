@@ -9,8 +9,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/docker/docker/api/types/container"
-	"github.com/docker/docker/api/types/system"
+	"github.com/moby/moby/api/types/container"
+	"github.com/moby/moby/client"
 	"github.com/stretchr/testify/require"
 
 	"github.com/skosovsky/toolsy/exectool"
@@ -28,7 +28,7 @@ func TestSecurePolicyRequest(t *testing.T) {
 	hc := client.createdHostConfig
 	require.True(t, hc.ReadonlyRootfs)
 	require.Equal(t, container.NetworkMode("none"), hc.NetworkMode)
-	require.Equal(t, []string{"ALL"}, []string(hc.CapDrop))
+	require.Equal(t, []string{"ALL"}, hc.CapDrop)
 	require.Contains(t, hc.SecurityOpt, "no-new-privileges:true")
 	require.Positive(t, hc.Memory)
 	require.Equal(t, hc.Memory, hc.MemorySwap)
@@ -54,7 +54,9 @@ func TestPolicyRefusesMissingBoundsAndCapabilities(t *testing.T) {
 
 type unsupportedClient struct{ mockClient }
 
-func (*unsupportedClient) Info(context.Context) (system.Info, error) { return system.Info{}, nil }
+func (*unsupportedClient) Info(context.Context, client.InfoOptions) (client.SystemInfoResult, error) {
+	return client.SystemInfoResult{}, nil
+}
 
 func TestLogCollectionFailureNeverSucceeds(t *testing.T) {
 	for _, tc := range []struct {
@@ -87,7 +89,11 @@ type logFailureClient struct {
 	logErr error
 }
 
-func (c *logFailureClient) ContainerLogs(context.Context, string, container.LogsOptions) (io.ReadCloser, error) {
+func (c *logFailureClient) ContainerLogs(
+	context.Context,
+	string,
+	client.ContainerLogsOptions,
+) (client.ContainerLogsResult, error) {
 	if c.logErr != nil {
 		return nil, c.logErr
 	}
@@ -118,8 +124,12 @@ func TestCleanupFailurePreservesGuestResultAndPrimary(t *testing.T) {
 
 type cleanupFailureClient struct{ logFailureClient }
 
-func (*cleanupFailureClient) ContainerRemove(context.Context, string, container.RemoveOptions) error {
-	return errors.New("remove refused")
+func (*cleanupFailureClient) ContainerRemove(
+	context.Context,
+	string,
+	client.ContainerRemoveOptions,
+) (client.ContainerRemoveResult, error) {
+	return client.ContainerRemoveResult{}, errors.New("remove refused")
 }
 
 func TestOwnedLogBodyClosedOnCancellation(t *testing.T) {
@@ -156,7 +166,11 @@ type blockingLogClient struct {
 	acquired func()
 }
 
-func (c *blockingLogClient) ContainerLogs(context.Context, string, container.LogsOptions) (io.ReadCloser, error) {
+func (c *blockingLogClient) ContainerLogs(
+	context.Context,
+	string,
+	client.ContainerLogsOptions,
+) (client.ContainerLogsResult, error) {
 	if c.acquired != nil {
 		c.acquired()
 	}
@@ -211,4 +225,39 @@ func TestActualLogDeadlineClosesBodyAndRemainsInfrastructure(t *testing.T) {
 	default:
 		t.Fatal("owned body not closed")
 	}
+}
+
+type failedKillClient struct {
+	timeoutClient
+
+	bounded bool
+}
+
+func (c *failedKillClient) ContainerKill(
+	ctx context.Context,
+	_ string,
+	_ client.ContainerKillOptions,
+) (client.ContainerKillResult, error) {
+	deadline, ok := ctx.Deadline()
+	c.bounded = ok && ctx.Err() == nil && time.Until(deadline) > 0 && time.Until(deadline) <= cleanupTimeout
+	return client.ContainerKillResult{}, errors.New("kill not confirmed")
+}
+
+func TestKillFailureRetainsPrimary(t *testing.T) {
+	// Arrange.
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	port := &failedKillClient{}
+	port.expire = cancel
+	sb, err := New(WithClient(port))
+	require.NoError(t, err)
+	// Act.
+	_, err = sb.Run(ctx, exectool.RunRequest{Language: "python"})
+	// Assert.
+	require.True(t, port.bounded)
+	require.True(t, port.removed)
+	require.ErrorIs(t, err, context.Canceled)
+	var diagnostic *exectool.CleanupError
+	require.ErrorAs(t, err, &diagnostic)
+	require.ErrorContains(t, diagnostic.Cause, "kill not confirmed")
 }

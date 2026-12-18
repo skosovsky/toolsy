@@ -4,7 +4,7 @@ import (
 	"strconv"
 	"time"
 
-	"github.com/docker/docker/api/types/container"
+	"github.com/moby/moby/api/types/container"
 )
 
 const (
@@ -91,17 +91,17 @@ func WithClient(client Client) Option { return func(o *options) { o.client = cli
 func defaultRuntimes() map[string]Runtime {
 	return map[string]Runtime{
 		languageBash: {
-			Image:      "bash:5.2",
+			Image:      "bash@sha256:86e6fc84d9b6aee1501da6eeaf3b5c89b7c3dc2b57de12fa4c642d02f8b66fd1", // bash:5.3.20
 			Command:    []string{languageBash, "/workspace/main.sh"},
 			ScriptName: "main.sh",
 		},
 		"node": {
-			Image:      "node:22-alpine",
+			Image:      "node@sha256:5f34ae846dc28d3666d2929d94301a3cf79ca946c36f467525ee869dfb171e33", // node:26.15.1-alpine
 			Command:    []string{"node", "/workspace/main.js"},
 			ScriptName: "main.js",
 		},
 		languagePython: {
-			Image:      "python:3.11-alpine",
+			Image:      "python@sha256:13776e2caf0d34b5e76aedb7cec8682d4912b694e2cfda15ec7391124c1d211b", // python:3.15.3-alpine
 			Command:    []string{languagePython, "/workspace/main.py"},
 			ScriptName: "main.py",
 		},

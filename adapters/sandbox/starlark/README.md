@@ -13,6 +13,10 @@ Construct with `New(DefaultConfig())`, or provide `Config{MaxExecutionSteps: n}`
 with a positive finite limit. Zero is rejected, including a zero-value Sandbox
 at Run. The default budget is 1,000,000 abstract interpreter steps per request.
 The meaning of a step belongs to the runtime and may change between versions.
+For example, the smallest passing MaxExecutionSteps for
+`print(fs.read("input"), env["MODE"])` with input "ok" and MODE "test" moved
+from 13 on d7438c5a85ac to 31 on a2370b75088e. Recheck the budget on your
+own workload before deploying. This ratio is specific to that script.
 Budget exhaustion returns an error matching both `ErrStepLimit` and
 `exectool.ErrSandboxFailure`; it is not a guest exit. Syntax/evaluation failures
 return a normal `RunResult` with exit code 1 and bounded stderr.
@@ -39,3 +43,13 @@ An fs.read path/missing-file/read-cap failure is a guest evaluation error: exit1
 nil Run error and bounded stderr. Stdout/stderr collection overflow instead returns
 an infrastructure/output error; cancellation still takes precedence. This distinction
 is intentional: failure of a guest instruction differs from missing complete output.
+
+## One-shot execution outcomes
+
+| Backend | Guest exit | Infrastructure | Timeout and limits | Cleanup |
+| --- | --- | --- | --- | --- |
+| starlark | Syntax or evaluation error exits 1 | Step exhaustion matches ErrStepLimit and ErrSandboxFailure | Context and finite interpreter steps are cooperative. Output is bounded. | Join the cancellation watcher on return. No hard memory ceiling. |
+
+Caller cancellation takes precedence over collection errors. A caller deadline
+maps to ErrTimeout. Incomplete or oversized output never establishes success.
+A CleanupError records unconfirmed cleanup and preserves the primary outcome.

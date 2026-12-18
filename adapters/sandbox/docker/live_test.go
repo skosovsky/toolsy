@@ -13,11 +13,22 @@ import (
 )
 
 // TestIntegrationDockerProfile requires a running local Linux Docker daemon and all
-// three default images already installed. Unit assertions do not prove isolation.
+// six pinned images already installed. Unit assertions do not prove isolation.
 func TestIntegrationDockerProfile(t *testing.T) {
+	t.Run("current", func(t *testing.T) { verifyProfile(t, nil) })
+	t.Run("previous", func(t *testing.T) {
+		verifyProfile(t, map[string]string{
+			"bash":   "bash@sha256:49b882089531d6457c176fd8b0268c732b45a9312a76fe0a28901867edfceee0",   // bash:5.2
+			"node":   "node@sha256:83d923b3c7447fd998cbada9d918d67f64efc7375a104f4ce681f0e8cd496400",   // node:22-alpine
+			"python": "python@sha256:66efe2080936ef8bc36355278e0df15159d1287a020af34176d0079e9b8d4586", // python:3.11-alpine
+		})
+	})
+}
+
+func verifyProfile(t *testing.T, images map[string]string) {
 	// Arrange.
 	workspace := t.TempDir()
-	sb, err := New(WithWorkspaceRoot(workspace))
+	sb, err := New(WithWorkspaceRoot(workspace), WithImageMapping(images))
 	require.NoError(t, err)
 	for _, tc := range []struct{ language, code, stdout string }{
 		{"python", "print('python-ok')", "python-ok\n"},
@@ -55,12 +66,11 @@ for path in ['/workspace/main.py','/rootfs-probe']:
     else:
         raise AssertionError(path+' writable')
 open('/tmp/scratch','w').write('ok')
-try:
-    socket.create_connection(('1.1.1.1',80),0.2)
-except OSError:
-    pass
-else:
-    raise AssertionError('network enabled')
+for _, name in socket.if_nameindex():
+    if name != 'lo':
+        assert not int(open('/sys/class/net/'+name+'/flags').read(),16) & 1, name
+assert not open('/proc/net/route').read().splitlines()[1:]
+assert os.statvfs('/workspace').f_flag & os.ST_RDONLY
 assert open('/sys/fs/cgroup/memory.max').read().strip() == '268435456'
 assert open('/sys/fs/cgroup/memory.swap.max').read().strip() == '0'
 assert open('/sys/fs/cgroup/pids.max').read().strip() == '64'
@@ -85,7 +95,7 @@ print('restrictions-ok')`
 		// Arrange.
 		p := DefaultPolicy()
 		p.OutputBytes = 1024
-		limited, err := New(WithPolicy(p), WithWorkspaceRoot(workspace))
+		limited, err := New(WithPolicy(p), WithWorkspaceRoot(workspace), WithImageMapping(images))
 		require.NoError(t, err)
 		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 		defer cancel()

@@ -5,7 +5,7 @@ go 1.27.5
 require (
 	github.com/skosovsky/toolsy v0.0.0
 	github.com/stretchr/testify v1.12.1
-	go.starlark.net v0.0.0-20260930220527-d7438c5a85ac
+	go.starlark.net v0.0.0-20261216210017-a2370b75088e
 )
 
 require (

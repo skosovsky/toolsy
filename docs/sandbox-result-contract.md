@@ -40,3 +40,17 @@ Caller execution deadlines and backend-owned collection/cleanup/computation boun
 are separate; see [deadline/capability policy](sandbox-deadlines.md). In particular
 Docker's LogTimeout can stop collection during a running guest even with an
 unexpired parent; that is collection infrastructure failure, not caller timeout.
+
+## One-shot execution outcomes
+
+| Backend | Guest exit | Infrastructure | Timeout and limits | Cleanup |
+| --- | --- | --- | --- | --- |
+| docker | Nonzero with complete logs is a result | Daemon policy, setup, wait and malformed frames fail the run | Per-stream caps and log deadline apply during execution | Use fresh deadlines for kill and forced removal. Report failed cleanup alongside the primary error. |
+| e2b | Return the client-reported exit with complete streams | Provisioning, upload and transport failures are errors | Borrowed client must observe context and writer errors | Kill each acquired session with a fresh deadline. Tests cover the injected port only. |
+| host | Preserve process exit and complete output | Spawn or collection failure is an error | Context and output caps apply to trusted commands only | Stop owned processes and remove the workspace. No isolation guarantee. |
+| starlark | Syntax or evaluation error exits 1 | Step exhaustion matches ErrStepLimit and ErrSandboxFailure | Context and finite interpreter steps are cooperative. Output is bounded. | Join the cancellation watcher on return. No hard memory ceiling. |
+| wazero | Preserve the guest exit | Engine and collection failures are errors | Context stops execution. Page quota covers linear memory only. | Close owned guest resources and report failed cleanup. |
+
+Caller cancellation takes precedence over collection errors. A caller deadline
+maps to ErrTimeout. Incomplete or oversized output never establishes success.
+A CleanupError records unconfirmed cleanup and preserves the primary outcome.

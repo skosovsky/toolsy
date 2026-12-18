@@ -10,13 +10,11 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+	"sync"
 	"time"
 
-	"github.com/docker/docker/api/types/container"
-	"github.com/docker/docker/api/types/network"
-	"github.com/docker/docker/api/types/system"
-	"github.com/docker/docker/client"
-	ocispec "github.com/opencontainers/image-spec/specs-go/v1"
+	"github.com/moby/moby/api/types/container"
+	"github.com/moby/moby/client"
 
 	"github.com/skosovsky/toolsy"
 	"github.com/skosovsky/toolsy/exectool"
@@ -50,27 +48,16 @@ func classifySetupError(runCtx context.Context, err error, op string) error {
 // Client is the focused Docker lifecycle port used by this adapter.
 // Info must truthfully report mandatory daemon capabilities; all methods must
 // respect their contexts. ContainerLogs owns a reader whose Close unblocks reads.
-// ContainerWait reports terminal status/errors, rather than acknowledging start.
+// ContainerWait delivers exactly one status or error, including on cancellation.
 // The daemon must have local access to the configured workspace path.
 type Client interface {
-	Info(context.Context) (system.Info, error)
-	ContainerCreate(
-		ctx context.Context,
-		config *container.Config,
-		hostConfig *container.HostConfig,
-		networkingConfig *network.NetworkingConfig,
-		platform *ocispec.Platform,
-		containerName string,
-	) (container.CreateResponse, error)
-	ContainerStart(ctx context.Context, containerID string, options container.StartOptions) error
-	ContainerWait(
-		ctx context.Context,
-		containerID string,
-		condition container.WaitCondition,
-	) (<-chan container.WaitResponse, <-chan error)
-	ContainerLogs(ctx context.Context, containerID string, options container.LogsOptions) (io.ReadCloser, error)
-	ContainerKill(ctx context.Context, containerID, signal string) error
-	ContainerRemove(ctx context.Context, containerID string, options container.RemoveOptions) error
+	Info(context.Context, client.InfoOptions) (client.SystemInfoResult, error)
+	ContainerCreate(context.Context, client.ContainerCreateOptions) (client.ContainerCreateResult, error)
+	ContainerStart(context.Context, string, client.ContainerStartOptions) (client.ContainerStartResult, error)
+	ContainerWait(context.Context, string, client.ContainerWaitOptions) client.ContainerWaitResult
+	ContainerLogs(context.Context, string, client.ContainerLogsOptions) (client.ContainerLogsResult, error)
+	ContainerKill(context.Context, string, client.ContainerKillOptions) (client.ContainerKillResult, error)
+	ContainerRemove(context.Context, string, client.ContainerRemoveOptions) (client.ContainerRemoveResult, error)
 }
 
 // Sandbox executes code in ephemeral Docker containers.
@@ -113,14 +100,17 @@ func New(opts ...Option) (*Sandbox, error) {
 
 	cli := o.client
 	if cli == nil {
-		var err error
-		cli, err = client.NewClientWithOpts(client.FromEnv, client.WithAPIVersionNegotiation())
+		native, err := client.New(client.WithHostFromEnv())
 		if err != nil {
 			return nil, fmt.Errorf("docker sandbox: create client: %w", err)
 		}
-		if !strings.HasPrefix(localDaemonHost(cli), "unix://") {
-			return nil, errors.New("docker sandbox: local unix daemon required for workspace bind")
+		cli = native
+	}
+	if native, ok := cli.(*client.Client); ok && !strings.HasPrefix(native.DaemonHost(), "unix://") {
+		if o.client == nil {
+			_ = native.Close()
 		}
+		return nil, errors.New("docker sandbox: local unix daemon required for workspace bind")
 	}
 
 	languages := make([]string, 0, len(o.runtimes))
@@ -152,10 +142,11 @@ func (s *Sandbox) Run(ctx context.Context, req exectool.RunRequest) (result exec
 		return exectool.RunResult{}, fmt.Errorf("%w: %s", exectool.ErrUnsupportedLanguage, req.Language)
 	}
 
-	info, err := s.client.Info(ctx)
+	systemInfo, err := s.client.Info(ctx, client.InfoOptions{})
 	if err != nil {
 		return result, classifySetupError(ctx, err, "daemon capabilities")
 	}
+	info := systemInfo.Info
 	if info.OSType != "linux" || !daemonSeccomp(info.SecurityOptions) || !info.MemoryLimit || !info.SwapLimit ||
 		!info.CPUCfsPeriod ||
 		!info.CPUCfsQuota ||
@@ -179,14 +170,17 @@ func (s *Sandbox) Run(ctx context.Context, req exectool.RunRequest) (result exec
 
 	var cfg container.Config
 	cfg.Image = runtime.Image
-	cfg.Cmd = append([]string(nil), runtime.Command...)
+
 	cfg.WorkingDir = containerWorkspace
 	cfg.Env = append(encodeEnv(req.Env), "PYTHONDONTWRITEBYTECODE=1", "HOME=/tmp")
 	cfg.User = "65534:65534"
 	cfg.Entrypoint = []string{runtime.Command[0]}
 	cfg.Cmd = append([]string(nil), runtime.Command[1:]...)
 
-	created, err := s.client.ContainerCreate(ctx, &cfg, hostConfig(s.policy, workspace), nil, nil, "")
+	var create client.ContainerCreateOptions
+	create.Config = &cfg
+	create.HostConfig = hostConfig(s.policy, workspace)
+	created, err := s.client.ContainerCreate(ctx, create)
 	if err != nil {
 		return exectool.RunResult{}, classifySetupError(ctx, err, "create container")
 	}
@@ -194,83 +188,54 @@ func (s *Sandbox) Run(ctx context.Context, req exectool.RunRequest) (result exec
 	defer func() {
 		cleanupCtx, cleanupCancel := context.WithTimeout(context.Background(), cleanupTimeout)
 		defer cleanupCancel()
-		var rmOpts container.RemoveOptions
+		var rmOpts client.ContainerRemoveOptions
 		rmOpts.Force = true
+		_, removeErr := s.client.ContainerRemove(cleanupCtx, created.ID, rmOpts)
 		runErr = sandboxfs.WithCleanupError(
 			runErr,
 			"docker",
 			"remove container",
-			s.client.ContainerRemove(cleanupCtx, created.ID, rmOpts),
+			removeErr,
 		)
 	}()
 
-	var startOpts container.StartOptions
-	if err = s.client.ContainerStart(ctx, created.ID, startOpts); err != nil {
+	var startOpts client.ContainerStartOptions
+	if _, err = s.client.ContainerStart(ctx, created.ID, startOpts); err != nil {
 		return exectool.RunResult{}, classifySetupError(ctx, err, "start container")
 	}
 
 	return s.collectExecution(ctx, created.ID)
 }
 
+type completion struct {
+	code     int64
+	duration time.Duration
+	err      error
+	cleanup  error
+}
+
 func (s *Sandbox) collectExecution(ctx context.Context, containerID string) (exectool.RunResult, error) {
 	executionCtx, cancelExecution := context.WithCancel(ctx)
 	defer cancelExecution()
-	type completion struct {
-		code     int64
-		duration time.Duration
-		err      error
-	}
 	finished := make(chan completion, 1)
 	go func() {
-		code, duration, waitErr := s.waitForContainer(executionCtx, containerID)
-		if waitErr != nil {
+		outcome := s.waitForContainer(executionCtx, containerID)
+		if outcome.err != nil {
 			cancelExecution()
 		}
-		finished <- completion{code, duration, waitErr}
+		finished <- outcome
 	}()
-	stdoutBuf, stderrBuf, logErr := s.collectContainerLogs(executionCtx, containerID)
+	stdout, stderr, logErr := s.collectContainerLogs(executionCtx, containerID)
 	if logErr != nil {
 		cancelExecution()
 	}
-	completed := <-finished
-	if ctx.Err() != nil {
-		return sandboxfs.FinalizeOrInterrupt(
-			ctx,
-			ctx.Err(),
-			stdoutBuf,
-			stderrBuf,
-			int(completed.code),
-			completed.duration,
-		)
+	outcome := <-finished
+	primary := outcome.err
+	if primary == nil || (logErr != nil && toolsy.IsContextInterrupt(primary)) {
+		primary = logErr
 	}
-	if completed.err != nil && !toolsy.IsContextInterrupt(completed.err) {
-		return sandboxfs.FinalizeOrInterrupt(
-			ctx,
-			completed.err,
-			stdoutBuf,
-			stderrBuf,
-			int(completed.code),
-			completed.duration,
-		)
-	}
-	if logErr != nil {
-		return sandboxfs.FinalizeOrInterrupt(
-			ctx,
-			logErr,
-			stdoutBuf,
-			stderrBuf,
-			int(completed.code),
-			completed.duration,
-		)
-	}
-	return sandboxfs.FinalizeOrInterrupt(
-		ctx,
-		completed.err,
-		stdoutBuf,
-		stderrBuf,
-		int(completed.code),
-		completed.duration,
-	)
+	result, err := sandboxfs.FinalizeOrInterrupt(ctx, primary, stdout, stderr, int(outcome.code), outcome.duration)
+	return result, sandboxfs.WithCleanupError(err, "docker", "stop container", outcome.cleanup)
 }
 
 //nolint:nonamedreturns // Deferred cleanup preserves failures while removing partially prepared input.
@@ -339,62 +304,64 @@ func (s *Sandbox) materializeWorkspace(
 	return workspace, nil
 }
 
-func (s *Sandbox) waitForContainer(
-	runCtx context.Context,
-	containerID string,
-) (int64, time.Duration, error) {
-	statusCh, errCh := s.client.ContainerWait(runCtx, containerID, container.WaitConditionNotRunning)
+func (s *Sandbox) waitForContainer(ctx context.Context, id string) completion {
+	wait := s.client.ContainerWait(ctx, id, client.ContainerWaitOptions{Condition: container.WaitConditionNotRunning})
 	start := time.Now()
-	killContainer := func() {
-		killCtx, killCancel := context.WithTimeout(context.Background(), cleanupTimeout)
-		defer killCancel()
-		_ = s.client.ContainerKill(killCtx, containerID, "SIGKILL")
-	}
-
+	var outcome completion
 	select {
-	case waitErr, open := <-errCh:
-		if !open || waitErr == nil {
-			return 0, 0, fmt.Errorf("%w: missing wait response", exectool.ErrSandboxFailure)
+	case err, open := <-wait.Error:
+		if !open || err == nil {
+			outcome.err = fmt.Errorf("%w: missing wait response", exectool.ErrSandboxFailure)
+			return outcome
 		}
-		return 0, 0, resolveContainerWaitError(runCtx, waitErr, killContainer)
-	case status, open := <-statusCh:
+		if ctx.Err() == nil && !toolsy.IsContextInterrupt(err) {
+			outcome.err = fmt.Errorf("%w: wait container: %w", exectool.ErrSandboxFailure, err)
+			return outcome
+		}
+		outcome.err = err
+		outcome.cleanup = s.stopContainer(id, nil)
+	case status, open := <-wait.Result:
 		if !open {
-			return 0, 0, fmt.Errorf("%w: missing container status", exectool.ErrSandboxFailure)
+			outcome.err = fmt.Errorf("%w: missing container status", exectool.ErrSandboxFailure)
+			return outcome
 		}
 		if status.Error != nil && status.Error.Message != "" {
-			return 0, 0, fmt.Errorf(
-				"%w: wait container: %s",
-				exectool.ErrSandboxFailure,
-				status.Error.Message,
-			)
+			outcome.err = fmt.Errorf("%w: wait container: %s", exectool.ErrSandboxFailure, status.Error.Message)
+			return outcome
 		}
-		return status.StatusCode, time.Since(start), nil
-	case <-runCtx.Done():
-		killContainer()
-		if runCtx.Err() == context.DeadlineExceeded {
-			return 0, 0, exectool.ErrTimeout
-		}
-		return 0, 0, runCtx.Err()
+		outcome.code = status.StatusCode
+		outcome.duration = time.Since(start)
+		return outcome
+	case <-ctx.Done():
+		outcome.cleanup = s.stopContainer(id, &wait)
 	}
+	if ctx.Err() != nil {
+		outcome.err = ctx.Err()
+	}
+	if errors.Is(outcome.err, context.DeadlineExceeded) {
+		outcome.err = exectool.ErrTimeout
+	}
+	return outcome
 }
 
-func resolveContainerWaitError(runCtx context.Context, waitErr error, kill func()) error {
-	if runCtx.Err() != nil {
-		kill()
-		if runCtx.Err() == context.DeadlineExceeded {
-			return exectool.ErrTimeout
+// Moby sends terminal status on an unbuffered channel. Join a pending send
+// even if cancellation won the select, within the independent kill deadline.
+func (s *Sandbox) stopContainer(id string, pending *client.ContainerWaitResult) error {
+	ctx, cancel := context.WithTimeout(context.Background(), cleanupTimeout)
+	defer cancel()
+	_, err := s.client.ContainerKill(ctx, id, client.ContainerKillOptions{Signal: "SIGKILL"})
+	if pending != nil {
+		select {
+		case <-pending.Result:
+		case waitErr := <-pending.Error:
+			if waitErr == nil {
+				return errors.Join(err, errors.New("missing wait response"))
+			}
+		case <-ctx.Done():
+			return errors.Join(err, fmt.Errorf("wait did not settle: %w", ctx.Err()))
 		}
-		return runCtx.Err()
 	}
-	if errors.Is(waitErr, context.DeadlineExceeded) {
-		kill()
-		return exectool.ErrTimeout
-	}
-	if errors.Is(waitErr, context.Canceled) {
-		kill()
-		return waitErr
-	}
-	return fmt.Errorf("%w: wait container: %w", exectool.ErrSandboxFailure, waitErr)
+	return err
 }
 
 func (s *Sandbox) collectContainerLogs(
@@ -407,7 +374,7 @@ func (s *Sandbox) collectContainerLogs(
 	logsCtx, logsCancel := context.WithTimeout(ctx, s.policy.LogTimeout)
 	defer logsCancel()
 
-	var logOpts container.LogsOptions
+	var logOpts client.ContainerLogsOptions
 	logOpts.ShowStdout = true
 	logOpts.ShowStderr = true
 	logOpts.Follow = true
@@ -416,13 +383,12 @@ func (s *Sandbox) collectContainerLogs(
 	if err != nil {
 		return nil, nil, collectionFailure(err)
 	}
-	defer func() {
-		_ = logs.Close()
-	}()
+	closeLogs := sync.OnceFunc(func() { _ = logs.Close() })
+	defer closeLogs()
 
 	outBuf := sandboxfs.NewCappedBuffer("container stdout", s.policy.OutputBytes)
 	errBuf := sandboxfs.NewCappedBuffer("container stderr", s.policy.OutputBytes)
-	stopClose := context.AfterFunc(logsCtx, func() { _ = logs.Close() })
+	stopClose := context.AfterFunc(logsCtx, closeLogs)
 	defer stopClose()
 	if demuxErr := demuxLogs(logs, outBuf, errBuf); demuxErr != nil {
 		if logsCtx.Err() != nil {
@@ -492,14 +458,6 @@ func collectionFailure(err error) error {
 		return fmt.Errorf("%w: log collection interrupted: %v", exectool.ErrSandboxFailure, err.Error())
 	}
 	return fmt.Errorf("%w: log collection: %w", exectool.ErrSandboxFailure, err)
-}
-
-func localDaemonHost(cli Client) string {
-	native, ok := cli.(*client.Client)
-	if !ok {
-		return ""
-	}
-	return native.DaemonHost()
 }
 
 func (s *Sandbox) validateInput(req exectool.RunRequest) error {

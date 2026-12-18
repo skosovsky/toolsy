@@ -3,6 +3,7 @@ package docker
 import (
 	"bytes"
 	"context"
+	"encoding/binary"
 	"errors"
 	"fmt"
 	"io"
@@ -10,11 +11,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/docker/docker/api/types/container"
-	"github.com/docker/docker/api/types/network"
-	"github.com/docker/docker/api/types/system"
-	"github.com/docker/docker/pkg/stdcopy"
-	ocispec "github.com/opencontainers/image-spec/specs-go/v1"
+	"github.com/moby/moby/api/types/container"
+	"github.com/moby/moby/api/types/system"
+	"github.com/moby/moby/client"
 	"github.com/stretchr/testify/require"
 
 	"github.com/skosovsky/toolsy"
@@ -37,27 +36,27 @@ type mockClient struct {
 
 func (m *mockClient) ContainerCreate(
 	_ context.Context,
-	config *container.Config,
-	hostConfig *container.HostConfig,
-	_ *network.NetworkingConfig,
-	_ *ocispec.Platform,
-	_ string,
-) (container.CreateResponse, error) {
-	m.createdConfig = config
-	m.createdHostConfig = hostConfig
-	return container.CreateResponse{ID: "abc123"}, nil
+	opts client.ContainerCreateOptions,
+) (client.ContainerCreateResult, error) {
+	m.createdConfig = opts.Config
+	m.createdHostConfig = opts.HostConfig
+	return client.ContainerCreateResult{ID: "abc123"}, nil
 }
 
-func (m *mockClient) ContainerStart(_ context.Context, _ string, _ container.StartOptions) error {
+func (m *mockClient) ContainerStart(
+	_ context.Context,
+	_ string,
+	_ client.ContainerStartOptions,
+) (client.ContainerStartResult, error) {
 	m.started = true
-	return nil
+	return client.ContainerStartResult{}, nil
 }
 
 func (m *mockClient) ContainerWait(
 	_ context.Context,
 	_ string,
-	_ container.WaitCondition,
-) (<-chan container.WaitResponse, <-chan error) {
+	_ client.ContainerWaitOptions,
+) client.ContainerWaitResult {
 	statusCh := make(chan container.WaitResponse, 1)
 	errCh := make(chan error, 1)
 	if m.waitErr != nil {
@@ -65,25 +64,37 @@ func (m *mockClient) ContainerWait(
 	} else {
 		statusCh <- m.waitResponse
 	}
-	return statusCh, errCh
+	return client.ContainerWaitResult{Result: statusCh, Error: errCh}
 }
 
-func (m *mockClient) ContainerLogs(_ context.Context, _ string, _ container.LogsOptions) (io.ReadCloser, error) {
+func (m *mockClient) ContainerLogs(
+	_ context.Context,
+	_ string,
+	_ client.ContainerLogsOptions,
+) (client.ContainerLogsResult, error) {
 	return io.NopCloser(bytes.NewReader(m.logs)), nil
 }
 
-func (m *mockClient) ContainerKill(_ context.Context, _ string, _ string) error {
+func (m *mockClient) ContainerKill(
+	_ context.Context,
+	_ string,
+	_ client.ContainerKillOptions,
+) (client.ContainerKillResult, error) {
 	m.killed = true
-	return nil
+	return client.ContainerKillResult{}, nil
 }
 
-func (m *mockClient) ContainerRemove(ctx context.Context, _ string, _ container.RemoveOptions) error {
+func (m *mockClient) ContainerRemove(
+	ctx context.Context,
+	_ string,
+	_ client.ContainerRemoveOptions,
+) (client.ContainerRemoveResult, error) {
 	m.removed = true
 	m.removeCtxErr = ctx.Err()
 	if deadline, ok := ctx.Deadline(); ok {
 		m.removeDeadlineIn = time.Until(deadline)
 	}
-	return nil
+	return client.ContainerRemoveResult{}, nil
 }
 
 func TestRunSuccess(t *testing.T) {
@@ -362,16 +373,17 @@ type timeoutClient struct {
 }
 
 func (m *timeoutClient) ContainerWait(
-	_ context.Context,
+	ctx context.Context,
 	_ string,
-	_ container.WaitCondition,
-) (<-chan container.WaitResponse, <-chan error) {
+	_ client.ContainerWaitOptions,
+) client.ContainerWaitResult {
 	statusCh := make(chan container.WaitResponse)
-	errCh := make(chan error)
+	errCh := make(chan error, 1)
+	context.AfterFunc(ctx, func() { errCh <- ctx.Err() })
 	if m.expire != nil {
 		m.expire()
 	}
-	return statusCh, errCh
+	return client.ContainerWaitResult{Result: statusCh, Error: errCh}
 }
 
 type timeoutErrClient struct {
@@ -381,12 +393,12 @@ type timeoutErrClient struct {
 func (m *timeoutErrClient) ContainerWait(
 	_ context.Context,
 	_ string,
-	_ container.WaitCondition,
-) (<-chan container.WaitResponse, <-chan error) {
+	_ client.ContainerWaitOptions,
+) client.ContainerWaitResult {
 	statusCh := make(chan container.WaitResponse)
 	errCh := make(chan error, 1)
 	errCh <- context.DeadlineExceeded
-	return statusCh, errCh
+	return client.ContainerWaitResult{Result: statusCh, Error: errCh}
 }
 
 type delayedWaitClient struct {
@@ -398,15 +410,15 @@ type delayedWaitClient struct {
 func (m *delayedWaitClient) ContainerWait(
 	_ context.Context,
 	_ string,
-	_ container.WaitCondition,
-) (<-chan container.WaitResponse, <-chan error) {
+	_ client.ContainerWaitOptions,
+) client.ContainerWaitResult {
 	statusCh := make(chan container.WaitResponse, 1)
 	errCh := make(chan error, 1)
 	go func() {
 		time.Sleep(m.delay)
 		statusCh <- m.waitResponse
 	}()
-	return statusCh, errCh
+	return client.ContainerWaitResult{Result: statusCh, Error: errCh}
 }
 
 type delayedLogsClient struct {
@@ -418,8 +430,8 @@ type delayedLogsClient struct {
 func (m *delayedLogsClient) ContainerLogs(
 	ctx context.Context,
 	_ string,
-	_ container.LogsOptions,
-) (io.ReadCloser, error) {
+	_ client.ContainerLogsOptions,
+) (client.ContainerLogsResult, error) {
 	time.Sleep(m.delay)
 	if err := ctx.Err(); err != nil {
 		return nil, err
@@ -437,18 +449,22 @@ type durationClient struct {
 func (m *durationClient) ContainerWait(
 	_ context.Context,
 	_ string,
-	_ container.WaitCondition,
-) (<-chan container.WaitResponse, <-chan error) {
+	_ client.ContainerWaitOptions,
+) client.ContainerWaitResult {
 	statusCh := make(chan container.WaitResponse, 1)
 	errCh := make(chan error, 1)
 	go func() {
 		time.Sleep(m.waitDelay)
 		statusCh <- m.waitResponse
 	}()
-	return statusCh, errCh
+	return client.ContainerWaitResult{Result: statusCh, Error: errCh}
 }
 
-func (m *durationClient) ContainerLogs(_ context.Context, _ string, _ container.LogsOptions) (io.ReadCloser, error) {
+func (m *durationClient) ContainerLogs(
+	_ context.Context,
+	_ string,
+	_ client.ContainerLogsOptions,
+) (client.ContainerLogsResult, error) {
 	time.Sleep(m.logsDelay)
 	return io.NopCloser(bytes.NewReader(m.logs)), nil
 }
@@ -472,25 +488,21 @@ func (m *setupTimeoutClient) timeoutErr(ctx context.Context) error {
 
 func (m *setupTimeoutClient) ContainerCreate(
 	ctx context.Context,
-	config *container.Config,
-	hostConfig *container.HostConfig,
-	networkingConfig *network.NetworkingConfig,
-	platform *ocispec.Platform,
-	containerName string,
-) (container.CreateResponse, error) {
+	opts client.ContainerCreateOptions,
+) (client.ContainerCreateResult, error) {
 	if m.stage == "create" {
-		return container.CreateResponse{}, m.timeoutErr(ctx)
+		return client.ContainerCreateResult{}, m.timeoutErr(ctx)
 	}
-	return m.mockClient.ContainerCreate(ctx, config, hostConfig, networkingConfig, platform, containerName)
+	return m.mockClient.ContainerCreate(ctx, opts)
 }
 
 func (m *setupTimeoutClient) ContainerStart(
 	ctx context.Context,
 	containerID string,
-	options container.StartOptions,
-) error {
+	options client.ContainerStartOptions,
+) (client.ContainerStartResult, error) {
 	if m.stage == "start" {
-		return m.timeoutErr(ctx)
+		return client.ContainerStartResult{}, m.timeoutErr(ctx)
 	}
 	return m.mockClient.ContainerStart(ctx, containerID, options)
 }
@@ -540,25 +552,29 @@ type cancelOnLogsClient struct {
 func (c *cancelOnLogsClient) ContainerLogs(
 	ctx context.Context,
 	containerID string,
-	options container.LogsOptions,
-) (io.ReadCloser, error) {
+	options client.ContainerLogsOptions,
+) (client.ContainerLogsResult, error) {
 	c.cancel()
 	return c.mockClient.ContainerLogs(ctx, containerID, options)
 }
 
 func muxLogs(stdout, stderr string) []byte {
 	var buf bytes.Buffer
-	if stdout != "" {
-		_, _ = io.WriteString(stdcopy.NewStdWriter(&buf, stdcopy.Stdout), stdout)
-	}
-	if stderr != "" {
-		_, _ = io.WriteString(stdcopy.NewStdWriter(&buf, stdcopy.Stderr), stderr)
+	for i, data := range []string{stdout, stderr} {
+		if data == "" {
+			continue
+		}
+		var header [8]byte
+		header[0] = byte(i + 1)
+		binary.BigEndian.PutUint32(header[4:], uint32(len(data)))
+		buf.Write(header[:])
+		buf.WriteString(data)
 	}
 	return buf.Bytes()
 }
 
-func (m *mockClient) Info(context.Context) (system.Info, error) {
-	return system.Info{
+func (m *mockClient) Info(context.Context, client.InfoOptions) (client.SystemInfoResult, error) {
+	return client.SystemInfoResult{Info: system.Info{
 		OSType:          "linux",
 		SecurityOptions: []string{"name=seccomp,profile=builtin"},
 		MemoryLimit:     true,
@@ -566,5 +582,5 @@ func (m *mockClient) Info(context.Context) (system.Info, error) {
 		CPUCfsPeriod:    true,
 		CPUCfsQuota:     true,
 		PidsLimit:       true,
-	}, nil
+	}}, nil
 }

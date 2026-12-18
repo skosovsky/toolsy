@@ -31,3 +31,13 @@ relative deletions. Individual local filesystem calls have no cancellation or
 hard wall-clock guarantee, so a stalled syscall can delay return. This adapter
 does not claim bounded filesystem I/O or hard filesystem quotas. Runtime close
 errors and workspace removal errors are never silently discarded.
+
+## One-shot execution outcomes
+
+| Backend | Guest exit | Infrastructure | Timeout and limits | Cleanup |
+| --- | --- | --- | --- | --- |
+| wazero | Preserve the guest exit | Engine and collection failures are errors | Context stops execution. Page quota covers linear memory only. | Close owned guest resources and report failed cleanup. |
+
+Caller cancellation takes precedence over collection errors. A caller deadline
+maps to ErrTimeout. Incomplete or oversized output never establishes success.
+A CleanupError records unconfirmed cleanup and preserves the primary outcome.

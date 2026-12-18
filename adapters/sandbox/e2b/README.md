@@ -80,3 +80,13 @@ Remove pre-quoting/escaping from literal paths and args. Update client implement
 to accept the new `args []string` parameter and stream all output through supplied
 writers; remove `CommandResult.Stdout`/`Stderr` initializers. Keep `ExitCode`.
 See [task41 migration](../../../docs/migration-task41.md).
+
+## One-shot execution outcomes
+
+| Backend | Guest exit | Infrastructure | Timeout and limits | Cleanup |
+| --- | --- | --- | --- | --- |
+| e2b | Return the client-reported exit with complete streams | Provisioning, upload and transport failures are errors | Borrowed client must observe context and writer errors | Kill each acquired session with a fresh deadline. Tests cover the injected port only. |
+
+Caller cancellation takes precedence over collection errors. A caller deadline
+maps to ErrTimeout. Incomplete or oversized output never establishes success.
+A CleanupError records unconfirmed cleanup and preserves the primary outcome.

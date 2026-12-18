@@ -7,7 +7,11 @@ import (
 	"os/exec"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
+
+	toolstarlark "go.starlark.net/starlark"
+	"go.starlark.net/syntax"
 
 	"github.com/stretchr/testify/require"
 
@@ -293,4 +297,70 @@ func TestRunPreservesExactPrintedBytesForEveryGuestExit(t *testing.T) {
 			require.Equal(t, tc.want, result.Stdout)
 		})
 	}
+}
+
+func TestRunBindingAndSyntaxBoundaries(t *testing.T) {
+	for _, tc := range []struct {
+		name, code string
+		exit       int
+	}{
+		{"syntax", "if (", 1},
+		{"host-env", "print(env[\"PATH\"])", 1},
+		{"unprovided", "print(fs.read(\"other\"))", 1},
+		{"bound", "print(fs.read(\"input\"), env[\"MODE\"])", 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			sb, err := New(DefaultConfig())
+			require.NoError(t, err)
+			req := exectool.RunRequest{Language: "starlark", Code: tc.code,
+				Files: map[string][]byte{"input": []byte("ok")}, Env: map[string]string{"MODE": "test"}}
+
+			result, err := sb.Run(t.Context(), req)
+
+			require.NoError(t, err)
+			require.Equal(t, tc.exit, result.ExitCode)
+			if tc.exit == 0 {
+				require.Equal(t, "ok test\n", result.Stdout)
+			} else {
+				require.NotEmpty(t, result.Stderr)
+				require.Empty(t, result.Stdout)
+			}
+		})
+	}
+}
+
+func TestPrintBoundaryIncludesNewline(t *testing.T) {
+	sb, err := New(DefaultConfig())
+	require.NoError(t, err)
+	const limit = sandboxfs.DefaultMaxSandboxOutputBytes
+	for _, size := range []int{limit, limit - 1} {
+		req := exectool.RunRequest{Language: "starlark", Code: fmt.Sprintf("print('x' * %d)", size)}
+
+		result, runErr := sb.Run(t.Context(), req)
+
+		if size == limit {
+			require.ErrorIs(t, runErr, exectool.ErrSandboxFailure)
+			require.ErrorIs(t, runErr, textprocessor.ErrReadLimitExceeded)
+			continue
+		}
+		require.NoError(t, runErr)
+		require.Equal(t, 0, result.ExitCode)
+		require.Equal(t, strings.Repeat("x", size)+"\n", result.Stdout)
+	}
+}
+
+func TestCancellationWatcherTerminates(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		ctx, cancel := context.WithCancel(t.Context())
+		thread := new(toolstarlark.Thread)
+		stop := watchCancellation(ctx, thread)
+		synctest.Wait()
+
+		cancel()
+		synctest.Wait()
+		stop()
+
+		_, err := toolstarlark.EvalOptions(&syntax.FileOptions{}, thread, "test.star", "1 + 2", nil)
+		require.ErrorContains(t, err, context.Canceled.Error())
+	})
 }

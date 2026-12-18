@@ -86,3 +86,13 @@ fork concurrent with the initial signal. During output collection these sweeps a
 bounded by the collection budget. A transient EPERM after successful signaling is
 not removal confirmation; post-anchor observation must still reach ESRCH. No
 process-group signal is sent after anchor reap.
+
+## One-shot execution outcomes
+
+| Backend | Guest exit | Infrastructure | Timeout and limits | Cleanup |
+| --- | --- | --- | --- | --- |
+| host | Preserve process exit and complete output | Spawn or collection failure is an error | Context and output caps apply to trusted commands only | Stop owned processes and remove the workspace. No isolation guarantee. |
+
+Caller cancellation takes precedence over collection errors. A caller deadline
+maps to ErrTimeout. Incomplete or oversized output never establishes success.
+A CleanupError records unconfirmed cleanup and preserves the primary outcome.

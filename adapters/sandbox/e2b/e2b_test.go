@@ -43,6 +43,7 @@ type fakeCommandOutput struct {
 }
 
 type fakeSession struct {
+	runs         int
 	writes       map[string][]byte
 	writeErrs    map[string]error
 	result       fakeCommandOutput
@@ -82,6 +83,7 @@ func (s *fakeSession) StartAndWait(
 	env map[string]string,
 	stdout, stderr io.Writer,
 ) (CommandResult, error) {
+	s.runs++
 	s.command = command
 	s.args = append([]string(nil), args...)
 	if s.mutateArgs { // Constructor guarantees at least the script argument.
@@ -474,5 +476,59 @@ func TestRuntimeRejectsMalformedArgv(t *testing.T) {
 		// Assert: constructor rejection never provisions remote work.
 		require.Error(t, err)
 		require.Zero(t, client.createCalls)
+	}
+}
+
+func TestInjectedSessionLifecycle(t *testing.T) {
+	failure := errors.New("run failed")
+	for _, tc := range []struct {
+		name, path string
+		want       error
+	}{
+		{"invalid", "../outside", exectool.ErrSandboxFailure},
+		{"timeout", "input", exectool.ErrTimeout},
+		{"error", "input", failure},
+		{"success", "input", nil},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			session := &fakeSession{blockRun: tc.name == "timeout"}
+			if tc.name == "error" {
+				session.err = failure
+			}
+			client := &fakeClient{session: session}
+			sb, err := New(client)
+			require.NoError(t, err)
+			ctx, cancel := context.WithTimeout(t.Context(), 250*time.Millisecond)
+			defer cancel()
+			req := exectool.RunRequest{
+				Language: "python",
+				Code:     "pass",
+				Files:    map[string][]byte{tc.path: []byte("data")},
+			}
+
+			result, err := sb.Run(ctx, req)
+
+			require.ErrorIs(t, err, tc.want)
+			if tc.name == "invalid" {
+				require.Zero(t, client.createCalls)
+				require.Empty(t, session.writes)
+				require.Zero(t, session.runs)
+				require.Zero(t, session.killCount)
+				return
+			}
+			require.Equal(t, 1, client.createCalls)
+			require.Equal(
+				t,
+				map[string][]byte{"/workspace/main.py": []byte("pass"), "/workspace/input": []byte("data")},
+				session.writes,
+			)
+			require.Equal(t, 1, session.runs)
+			require.Equal(t, "python", session.command)
+			require.Equal(t, []string{"/workspace/main.py"}, session.args)
+			require.Equal(t, 1, session.killCount)
+			if tc.want == nil {
+				require.Zero(t, result.ExitCode)
+			}
+		})
 	}
 }

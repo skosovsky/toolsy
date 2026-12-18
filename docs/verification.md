@@ -130,9 +130,10 @@ Semantic fixtures use integration / TestIntegration; no sibling checkout or
 copied recipe is required.
 
 Docker integration requires a local Linux Docker daemon with mandatory cgroup
-controls, access to the test workspace, and these adapter runtime images:
-`bash:5.2`, `node:22-alpine`, `python:3.11-alpine`. Pull them before running the
-integration profile. Missing prerequisites fail the selected tests. These images
+controls, access to the test workspace, and six runtime images. Run the digest-pinned
+Docker pulls in [CI](../.github/workflows/ci.yml) before selecting integration.
+The profile checks both the current defaults and the previous Bash, Node and
+Python lines via explicit image mappings. Missing prerequisites fail the selected tests. These images
 provide sandbox interpreters; the sandbox itself needs no host Python/PDF installation.
 
 MCP revision and legacy-fallback guards, schema provenance, and protocol fixtures

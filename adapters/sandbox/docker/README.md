@@ -24,7 +24,7 @@ Linux, seccomp, memory, swap, CPU-period/quota and PID enforcement support or th
 | Writable scratch | `/tmp` tmpfs with size/noexec/nosuid/nodev, separately bounded `/dev/shm` |
 | Output | Live stdout/stderr follow with independent caps; malformed/truncated framing rejects; overflow cancels/kills execution |
 | Time | Caller cancellation/deadline plus a host-selected log stream deadline (default five seconds), including execution |
-| Cleanup | Fresh five-second contexts for kill/removal; removal failures are typed secondary cleanup errors |
+| Cleanup | Fresh five-second contexts for kill/removal. Both failures are typed secondary cleanup errors |
 
 Python, Bash and Node default images execute with this profile. Their entrypoint
 is explicitly replaced by the configured runtime command. Workspace directories
@@ -51,17 +51,64 @@ never advertised as confirmed when the daemon refused removal.
 
 `go test -race ./...` covers unit/client-mock contracts, strict log framing,
 unsupported guarantees, output failures, owned reader cancellation and cleanup.
-`GOWORK=off go test -race -count=1 -tags=integration -run '^TestIntegration' -v .` runs the three
-default images plus Linux cgroup, UID/capability, readonly filesystem, disabled
+`GOWORK=off go test -race -count=1 -tags=integration -run '^TestIntegration' -v .` runs both sets of
+images plus Linux cgroup, UID/capability, readonly filesystem, disabled
 network, bounded scratch and output checks against an actual local daemon.
 The restrictions test targets Linux cgroup v2. Missing daemon capabilities or
-runtime images fail the selected integration profile. Pull bash:5.2, node:22-alpine
-and python:3.11-alpine before running it.
+runtime images fail the selected integration profile. Use the six digest-pinned pulls in
+[CI](../../../.github/workflows/ci.yml) before running it. Defaults in
+[options.go](options.go) are Bash 5.3.20, Node 26.15.1 Alpine and Python
+3.15.3 Alpine. The integration fixture also checks Bash 5.2, Node 22 Alpine
+and Python 3.11 Alpine through WithImageMapping. A moving tag alone does not
+guarantee the digest is present locally.
+
+## SDK migration
+
+Replace docker/docker v28.5.2 with github.com/moby/moby/client v0.6.4 and
+github.com/moby/moby/api v1.57.1. The default constructor reads DOCKER_HOST
+and negotiates the API automatically. Use a local Unix socket. Rebuild custom
+clients with the options and result types in [Client](docker.go). ContainerWait
+must send one terminal status or error even on cancellation. The adapter drains
+a pending wait within the kill budget. A missing acknowledgement or failed kill
+is observable through CleanupError even when forced removal succeeds.
 
 WithClient accepts the exported focused Client interface. It contains only daemon
-capability discovery and owned container lifecycle/log methods; the Docker SDK client
+capability discovery and owned container lifecycle/log methods; the Moby SDK client
 satisfies it directly. Custom ports must report capabilities truthfully, respect
 contexts and return owned log readers whose Close unblocks reads. A ContainerWait
 response is terminal status, not an acknowledgement. The local workspace must be
 visible at the same path to the daemon. Policy fields validated by New are the sole
 runtime bounds; there are no zero-value output/log-timeout fallback defaults.
+
+## One-shot execution outcomes
+
+| Backend | Guest exit | Infrastructure | Timeout and limits | Cleanup |
+| --- | --- | --- | --- | --- |
+| docker | Nonzero with complete logs is a result | Daemon policy, setup, wait and malformed frames fail the run | Per-stream caps and log deadline apply during execution | Use fresh deadlines for kill and forced removal. Report failed cleanup alongside the primary error. |
+
+Caller cancellation takes precedence over collection errors. A caller deadline
+maps to ErrTimeout. Incomplete or oversized output never establishes success.
+A CleanupError records unconfirmed cleanup and preserves the primary outcome.
+
+## Client selection for v0.21.0
+
+Both clients ran the same 26 tests in separate source trees against a temporary
+Linux arm64 Docker 29.10.2 daemon with cgroup v2 and default seccomp. A second
+run used Docker Desktop Engine 29.9.2. Only fixed test workloads were executed.
+
+| Check | docker/docker v28.5.2 | Moby client v0.6.4 + api v1.57.1 |
+| --- | --- | --- |
+| Negotiated API on 29.10.2 / 29.9.2 | 1.51 / 1.51 | 1.57 / 1.56 |
+| Read-only input, one start, exit 17 | stdout `out\n`, stderr `err\n` | Same bytes and status |
+| Both image sets, network disabled, UID 65534, seccomp, cgroup bounds | Pass | Pass |
+| Missing mandatory capabilities (client fixture) | Zero starts | Zero starts |
+| Cancellation, cut log header, overflow | No success, bounded kill and removal | Same |
+| Lost removal confirmation after truncated frame | Both errors visible | Both errors visible |
+| Remaining test containers and workspace directories | 0 / 0 | 0 / 0 |
+
+The adapter uses only the split Moby modules. An additional regression test
+checks the kill error previously discarded by the adapter. go-connections
+v0.8.2 and go-winio v0.6.4 are selected. The latter was cross-built for Windows.
+The same suite passed with gRPC v1.86.0 and typeurl/v2 v2.3.0 selected in a
+separate module file. Neither package is built by this adapter. After tidy,
+containerd/errdefs/pkg v0.3.0 supplies their graph-only requirements.
