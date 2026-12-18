@@ -67,11 +67,8 @@ func (e *Extractor[T]) ParseAndValidate(argsJSON []byte) (T, error) {
 	}
 	// Layer 2: Validatable. Try args first (value receiver or T is *SomeType), then &args only
 	// for value type T when args does not implement Validatable (pointer receiver).
-	if err := runLayer2Validation(args); err != nil {
-		if clientCorrectable(err) {
-			return zero, err
-		}
-		return zero, NewValidationError(err.Error())
+	if err := runLayer2Validation(cloneTypedArgValue(args)); err != nil {
+		return zero, wrapArgValidatorError(err)
 	}
 	return args, nil
 }

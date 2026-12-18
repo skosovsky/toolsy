@@ -2,7 +2,6 @@ package toolsy
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 )
 
@@ -77,16 +76,12 @@ func (t *tool) AdmitInput(ctx context.Context, call CallContext, in ToolInput) (
 		return ToolInput{}, ErrInputAdmissionUnsupported
 	}
 	input := in.Clone()
-	value, err := t.admit(ctx, preparedContextSnapshot(call), input)
+	raw, err := t.admit(ctx, preparedContextSnapshot(call), input)
 	if err != nil {
 		return ToolInput{}, err
 	}
 	if canceled := ctx.Err(); canceled != nil {
 		return ToolInput{}, normalizeExecutionInterrupt(canceled)
-	}
-	raw, err := json.Marshal(value)
-	if err != nil {
-		return ToolInput{}, NewInternalError(err)
 	}
 	input.ArgsJSON = raw
 	return input.Clone(), nil

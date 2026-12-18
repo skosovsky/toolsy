@@ -2,9 +2,10 @@ package toolsy
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"sync/atomic"
+
+	"github.com/skosovsky/toolsy/internal/jsonschemax"
 )
 
 // PreparedCall is a defensive snapshot after argument binding and authorization.
@@ -57,7 +58,23 @@ func ExecutePrepared(
 	env *RunEnv,
 	manifest ToolManifest,
 	input ToolInput,
-	canonicalArgs any,
+	handler func(ToolInput, func(Chunk) error) error,
+	yield func(Chunk) error,
+) error {
+	if err := ctx.Err(); err != nil {
+		return normalizeExecutionInterrupt(err)
+	}
+	input = input.Clone()
+	if _, err := jsonschemax.Decode(input.ArgsJSON); err != nil {
+		return wrapJSONParseError(err)
+	}
+	// Custom tools supply only final JSON. Wrapper policies decode it into
+	// their declared type, without relying on a second caller-provided value.
+	return executePrepared(ctx, env, manifest, input, nil, handler, yield)
+}
+
+func executePrepared(
+	ctx context.Context, env *RunEnv, manifest ToolManifest, input ToolInput, finalValue any,
 	handler func(ToolInput, func(Chunk) error) error,
 	yield func(Chunk) error,
 ) error {
@@ -70,12 +87,7 @@ func ExecutePrepared(
 	if env == nil || (env.executionProfile == nil && len(env.preparedChecks) == 0) {
 		return handler(input.Clone(), yield)
 	}
-	raw, err := json.Marshal(canonicalArgs)
-	if err != nil {
-		return NewInternalError(err)
-	}
 	bound := input.Clone()
-	bound.ArgsJSON = raw
 	if env.executionManifest != nil {
 		manifest = *env.executionManifest
 	}
@@ -86,20 +98,27 @@ func ExecutePrepared(
 		View:     env.RegistryViewSnapshot(),
 	}
 	for _, check := range env.preparedChecks {
-		if err := check(ctx, clonePreparedCall(call), deepCloneValue(canonicalArgs)); err != nil {
+		if err := check(ctx, clonePreparedCall(call), deepCloneValue(finalValue)); err != nil {
 			return err
 		}
+	}
+	if err := ctx.Err(); err != nil {
+		return normalizeExecutionInterrupt(err)
 	}
 	if env.executionProfile == nil {
 		env.preparedDispatch = true
 		return handler(bound.Clone(), yield)
 	}
 	var dispatched atomic.Bool
+	defer dispatched.Store(true) // The continuation expires when the profile returns.
 	return env.executionProfile.ExecutePrepared(ctx, call, func(nextYield func(Chunk) error) error {
 		if !dispatched.CompareAndSwap(false, true) {
 			return NewValidationError("prepared invocation cannot dispatch twice")
 		}
 		env.preparedDispatch = true
+		if err := ctx.Err(); err != nil {
+			return normalizeExecutionInterrupt(err)
+		}
 		return handler(bound.Clone(), nextYield)
 	}, yield)
 }

@@ -56,7 +56,7 @@ func admissionDynamic(t *testing.T, validator func(context.Context, map[string]a
 }
 
 func TestInputAdmissionCanonicalParityAndIsolation(t *testing.T) {
-	// Arrange: sanitizers change Value while preserving original Raw.
+	// Arrange: sanitizers return matching final Value and Raw.
 	binder := func(_ context.Context, req ArgsBindRequest) (ValidatedArgs[admissionArgs], error) {
 		var args admissionArgs
 		if err := json.Unmarshal(req.Input.ArgsJSON, &args); err != nil {
@@ -65,7 +65,8 @@ func TestInputAdmissionCanonicalParityAndIsolation(t *testing.T) {
 		args.Text = strings.TrimSpace(args.Text)
 		req.Manifest.Parameters["type"] = "string"
 		req.CallContext.Values["nested"].(map[string]any)["x"] = "changed"
-		return ValidatedArgs[admissionArgs]{Value: args, Raw: req.Input.ArgsJSON}, nil
+		raw, err := json.Marshal(args)
+		return ValidatedArgs[admissionArgs]{Value: args, Raw: raw}, err
 	}
 	tools := map[string]Tool{
 		"typed binder":    admissionTyped(t, binder, nil),
@@ -133,7 +134,7 @@ func TestInputAdmissionErrorParity(t *testing.T) {
 				}, nil)
 			case "validator":
 				tool = admissionTyped(t, func(context.Context, ArgsBindRequest) (ValidatedArgs[admissionArgs], error) {
-					return ValidatedArgs[admissionArgs]{}, nil
+					return ValidatedArgs[admissionArgs]{Raw: []byte(`{}`)}, nil
 				}, func(admissionArgs) error { return errors.New("bad value") })
 			case "dynamic schema":
 				tool = admissionDynamic(t, nil)
@@ -284,11 +285,11 @@ func TestInputAdmissionCancellationAndPanic(t *testing.T) {
 	cancel()
 	binder := func(context.Context, ArgsBindRequest) (ValidatedArgs[admissionArgs], error) {
 		binds++
-		return ValidatedArgs[admissionArgs]{}, nil
+		return ValidatedArgs[admissionArgs]{Raw: []byte(`{}`)}, nil
 	}
 	tool := admissionTyped(t, binder, nil)
 	// Act.
-	_, err := AdmitInput(canceled, tool, CallContext{}, ToolInput{})
+	_, err := AdmitInput(canceled, tool, CallContext{}, ToolInput{ArgsJSON: []byte(`{}`)})
 	// Assert.
 	require.ErrorIs(t, err, context.Canceled)
 	assert.Zero(t, binds)
@@ -298,10 +299,10 @@ func TestInputAdmissionCancellationAndPanic(t *testing.T) {
 		defer cancelDuring()
 		tool := admissionTyped(t, func(context.Context, ArgsBindRequest) (ValidatedArgs[admissionArgs], error) {
 			cancelDuring()
-			return ValidatedArgs[admissionArgs]{}, nil
+			return ValidatedArgs[admissionArgs]{Raw: []byte(`{}`)}, nil
 		}, nil)
 		// Act.
-		_, err := AdmitInput(ctx, tool, CallContext{}, ToolInput{})
+		_, err := AdmitInput(ctx, tool, CallContext{}, ToolInput{ArgsJSON: []byte(`{}`)})
 		// Assert.
 		require.ErrorIs(t, err, context.Canceled)
 	})
@@ -318,7 +319,9 @@ func TestInputAdmissionCancellationAndPanic(t *testing.T) {
 		require.PanicsWithValue(
 			t,
 			"binder panic",
-			func() { _, _ = AdmitInput(context.Background(), tool, CallContext{}, ToolInput{}) },
+			func() {
+				_, _ = AdmitInput(context.Background(), tool, CallContext{}, ToolInput{ArgsJSON: []byte(`{}`)})
+			},
 		)
 	})
 }
@@ -437,7 +440,7 @@ func TestInputAdmissionWholeBatch(t *testing.T) {
 			binds++
 			var args admissionArgs
 			decodeErr := json.Unmarshal(req.Input.ArgsJSON, &args)
-			return ValidatedArgs[admissionArgs]{Value: args}, decodeErr
+			return ValidatedArgs[admissionArgs]{Value: args, Raw: req.Input.ArgsJSON}, decodeErr
 		}, Handler: func(context.Context, TypedCallContext[NoSubject, NoScope], *RunEnv, ValidatedArgs[admissionArgs]) (ToolResult[string, string], error) {
 			handlers++
 			res := NewToolResult[string, string]("ok")

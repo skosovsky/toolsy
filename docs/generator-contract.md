@@ -19,6 +19,17 @@ array minItems/maxItems/uniqueItems and root minProperties/maxProperties.
 Keywords must occur at their applicable schema locations. Defaults are metadata;
 they are never inserted into omitted arguments.
 
+## Prepared input
+
+Generated proxies use the shared prepared boundary. The complete checked
+JSON after middleware is the source for both RawJSON and the prepared
+snapshot. Preserve field presence, explicit null, empty arrays, numeric
+tokens, whitespace, key order and escaping. Reject duplicate names at any
+depth and incomplete or trailing JSON before dispatch. Normalize defaults
+only through an explicit transformation observed by the handler. Never
+derive identity from DTO serialization. See [final input and versioned
+keys](execution-contract.md#final-input-and-identity-in-v0210).
+
 ## Normative DTO mapping and presence
 
 This table describes the current generator. Required/optional refers to membership

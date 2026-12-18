@@ -8,7 +8,7 @@ Task32 is a breaking API change. It moves args binding, session rebinding, snaps
 
 Use `args.Value` for the typed handler value. Use `args.Raw` when downstream execution needs the canonical sanitized JSON. Use `args.Metadata` for host-owned bind metadata.
 
-When an `ArgsBinder` is used to guard a generic tool, it must return canonical `Raw`. Empty `Raw` fails closed so the original unsafe input is not forwarded after policy approval.
+Every `ArgsBinder` must return final `Raw` matching the public `Value`. Empty, ambiguous or inconsistent JSON fails before policy or execution. See the [prepared input contract](execution-contract.md).
 
 ```go
 tool, err := toolsy.NewTypedTool(toolsy.TypedToolSpec[

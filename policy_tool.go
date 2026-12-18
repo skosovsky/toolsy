@@ -117,9 +117,6 @@ func buildPolicyTool[TSubject, TScope, TArgs any](spec ToolPolicySpec[TSubject, 
 			return prepErr
 		}
 		forward := input.Clone()
-		if len(bound.Raw) == 0 {
-			return NewValidationError("args binder must return canonical raw args", "args")
-		}
 		forward.ArgsJSON = append([]byte(nil), bound.Raw...)
 		env = env.cloneForExecute(input.Attachments, env.async, CallContext{
 			Subject:  callCtx.Subject,

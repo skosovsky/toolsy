@@ -39,8 +39,10 @@ linked module's contract, rather than an unenforceable universal guarantee.
 with canonical JSON from the same input stage as dispatch. It supports
 `NewTypedTool` (default extractor or custom `ArgsBinder`, then `ArgValidator`)
 and `NewDynamicToolFromSpec` (decode, schema, object check, then `ValidateArgs`).
-Canonical JSON encodes the validated value, including sanitizer changes; it
-preserves typed integers and dynamic `json.Number` precision.
+Admission returns the same final bytes used at dispatch for the same inputs.
+The standard path retains the source bytes. Binders supply matching final
+`Raw` and `Value`. Dynamic sanitizers must produce a schema-valid JSON map
+with `json.Number` for numbers. See the [execution contract](execution-contract.md).
 
 Known native wrappers forward internally: logging, recovery, budget, truncation,
 error formatting, async, and manifest overrides. Their execution behavior is not

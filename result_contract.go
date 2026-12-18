@@ -135,9 +135,9 @@ func executePreparedResult(
 	// With no profile there is no callback between produce validation and yield.
 	// ExecutePrepared still enforces cancellation, nested-dispatch and prepared checks.
 	if env == nil || (env.executionProfile == nil && len(env.preparedChecks) == 0) {
-		return ExecutePrepared(ctx, env, manifest, input, args, produce, yield)
+		return executePrepared(ctx, env, manifest, input, args, produce, yield)
 	}
-	return ExecutePrepared(ctx, env, manifest, input, args, produce, deliver)
+	return executePrepared(ctx, env, manifest, input, args, produce, deliver)
 }
 
 // Replay provenance belongs to execution profiles. A producer cannot label a new

@@ -603,7 +603,7 @@ func TestToolsyGenEndToEnd(t *testing.T) {
 	writeFile(
 		t,
 		filepath.Join(moduleDir, "go.mod"),
-		"module fixture\n\ngo 1.26.3\n\nrequire github.com/skosovsky/toolsy v0.0.0\n\nreplace github.com/skosovsky/toolsy => "+repoLink+"\n",
+		"module fixture\n\ngo 1.27.5\n\nrequire github.com/skosovsky/toolsy v0.0.0\n\nreplace github.com/skosovsky/toolsy => "+repoLink+"\n",
 	)
 
 	appDir := filepath.Join(moduleDir, "apptools")
@@ -645,6 +645,32 @@ type bookHandler struct{}
 
 func (bookHandler) Execute(_ context.Context, input BookAppointmentInput) (string, error) {
 	return input.DoctorID + "|" + input.SlotTime, nil
+}
+
+type snapshotProfile struct { input string }
+
+func (p *snapshotProfile) ExecutePrepared(_ context.Context, c toolsy.PreparedCall, invoke toolsy.InvocationHandler, y func(toolsy.Chunk) error) error {
+ p.input=string(c.Input.ArgsJSON)
+ c.Input.ArgsJSON[0]='X'
+ return invoke(y)
+}
+
+type snapshotHandler struct { input string }
+func (h *snapshotHandler) Execute(_ context.Context, input BookAppointmentInput) (string,error){
+ h.input=string(input.RawJSON)
+ return "ok",nil
+}
+
+func TestGeneratedFinalInput(t *testing.T) {
+ // Arrange.
+ const raw="{ \"doctor_id\":\"<doctor>\", \"slot_time\":\"2026-03-18T09:00:00Z\" }"
+ handler,profile:=new(snapshotHandler),new(snapshotProfile)
+ tool,err:=NewBookAppointmentTool(handler)
+ if err!=nil {t.Fatal(err)}
+ // Act.
+ err=tool.Execute(t.Context(),toolsy.NewRunEnv(nil,toolsy.WithRunExecutionProfile(profile)),toolsy.ToolInput{ArgsJSON:[]byte(raw)},func(toolsy.Chunk)error{return nil})
+ // Assert.
+ if err!=nil||handler.input!=raw||profile.input!=raw {t.Fatalf("handler=%q profile=%q err=%v",handler.input,profile.input,err)}
 }
 
 func TestGeneratedNonStreamTool(t *testing.T) {

@@ -2,9 +2,11 @@ package toolsy
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"maps"
+	"reflect"
 
 	"github.com/skosovsky/toolsy/internal/jsonschemax"
 )
@@ -78,7 +80,7 @@ func NewDynamicToolFromSpec(spec DynamicToolSpec) (Tool, error) {
 		return nil, err
 	}
 
-	validateInput := func(ctx context.Context, input ToolInput) (map[string]any, error) {
+	validateInput := func(ctx context.Context, input *ToolInput) (map[string]any, error) {
 		v, err := jsonschemax.Decode(input.ArgsJSON)
 		if err != nil {
 			return nil, wrapJSONParseError(err)
@@ -90,15 +92,20 @@ func NewDynamicToolFromSpec(spec DynamicToolSpec) (Tool, error) {
 		if !ok {
 			return nil, NewSchemaError("dynamic tool arguments must be a JSON object")
 		}
-		if validateArgs != nil {
-			if vErr := runDynamicValidateArgs(ctx, validateArgs, decoded); vErr != nil {
-				return nil, vErr
-			}
+		if validateArgs == nil {
+			return decoded, nil
 		}
-		return decoded, nil
+		candidate := deepCloneMap(decoded)
+		if err := validateArgs(ctx, candidate); err != nil {
+			return nil, wrapArgValidatorError(err)
+		}
+		if reflect.DeepEqual(candidate, decoded) {
+			return decoded, nil
+		}
+		return bindDynamicChange(input, compiled, candidate)
 	}
 	execute := func(ctx context.Context, env *RunEnv, input ToolInput, yield func(Chunk) error) error {
-		decoded, err := validateInput(ctx, input)
+		decoded, err := validateInput(ctx, &input)
 		if err != nil {
 			return err
 		}
@@ -137,25 +144,25 @@ func NewDynamicToolFromSpec(spec DynamicToolSpec) (Tool, error) {
 	return &tool{
 		manifest: manifest, manifestOwned: true,
 		execute: execute,
-		admit: func(ctx context.Context, _ CallContext, input ToolInput) (any, error) {
-			return validateInput(ctx, input)
+		admit: func(ctx context.Context, _ CallContext, input ToolInput) ([]byte, error) {
+			_, err := validateInput(ctx, &input)
+			return input.ArgsJSON, err
 		},
 	}, nil
 }
 
-func runDynamicValidateArgs(
-	ctx context.Context,
-	validateArgs func(context.Context, map[string]any) error,
-	decoded map[string]any,
-) error {
-	if err := validateArgs(ctx, decoded); err != nil {
-		if clientCorrectable(err) {
-			return err
-		}
-		if _, ok := AsToolError(err); ok {
-			return err
-		}
-		return NewValidationError(err.Error())
+func bindDynamicChange(input *ToolInput, compiled schemaValidator, candidate map[string]any) (map[string]any, error) {
+	raw, err := json.Marshal(candidate)
+	if err != nil {
+		return nil, NewInternalError(err)
 	}
-	return nil
+	final, err := jsonschemax.Decode(raw)
+	if err != nil || !reflect.DeepEqual(candidate, final) {
+		return nil, NewValidationError("dynamic transformation must preserve JSON types")
+	}
+	if err := validateAgainstSchema(compiled, final); err != nil {
+		return nil, err
+	}
+	input.ArgsJSON = raw
+	return deepCloneMap(candidate), nil
 }

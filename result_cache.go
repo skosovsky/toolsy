@@ -216,10 +216,11 @@ func (c *ResultCache) key(ctx context.Context, call PreparedCall) (string, error
 	keyData, err := json.Marshal(struct {
 		Partition   string               `json:"partition"`
 		Manifest    string               `json:"manifest"`
-		Args        json.RawMessage      `json:"args"`
+		Rules       string               `json:"rules"`
+		Args        []byte               `json:"args"`
 		Attachments []cacheAttachment    `json:"attachments"`
 		View        RegistryViewSnapshot `json:"view"`
-	}{partition, hex.EncodeToString(manifestHash.Sum(nil)), call.Input.ArgsJSON, attachments, call.View})
+	}{partition, hex.EncodeToString(manifestHash.Sum(nil)), "toolsy.cache.input.v2", call.Input.ArgsJSON, attachments, call.View})
 	if err != nil {
 		return "", NewInternalError(err)
 	}

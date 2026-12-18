@@ -6,5 +6,12 @@
   {"id":"typed-large-integer","mode":"typed","input":{"n":9007199254740993},"canonical":{"n":9007199254740993}},
   {"id":"host-default-missing","mode":"default","input":{},"canonical":{"n":10}},
   {"id":"host-default-null","mode":"default","input":{"n":null},"canonical":{"n":10}},
-  {"id":"host-explicit-zero","mode":"default","input":{"n":0},"canonical":{"n":0}}
+  {"id":"host-explicit-zero","mode":"default","input":{"n":0},"canonical":{"n":0}},
+  {"id":"raw-spelling","mode":"raw","input":{ "a": 1e0, "b":"<" },"canonical":{ "a": 1e0, "b":"<" }},
+  {"id":"raw-escaped","mode":"raw","input":{"b":"\u003c"},"canonical":{"b":"\u003c"}},
+  {"id":"typed-spelling","mode":"typed","input":{ "n" : 9007199254740993 },"canonical":{ "n" : 9007199254740993 }},
+  {"id":"typed-missing","mode":"typed","input":{"n":10},"canonical":{"n":10}},
+  {"id":"typed-clear","mode":"typed","input":{"n":10,"recipients":[]},"canonical":{"n":10,"recipients":[]}},
+  {"id":"raw-null-list","mode":"raw","input":{"recipients":null},"canonical":{"recipients":null}},
+  {"id":"nested-clear","mode":"raw","input":{"change":{"recipients":[]}},"canonical":{"change":{"recipients":[]}}}
 ]

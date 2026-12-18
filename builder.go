@@ -21,7 +21,7 @@ type tool struct {
 	manifest      ToolManifest
 	manifestOwned bool
 	execute       func(context.Context, *RunEnv, ToolInput, func(Chunk) error) error
-	admit         func(context.Context, CallContext, ToolInput) (any, error)
+	admit         func(context.Context, CallContext, ToolInput) ([]byte, error)
 }
 
 // NewTool builds a low-level Tool from a typed function that also receives [*RunEnv].
@@ -381,7 +381,7 @@ func (t *tool) Execute(ctx context.Context, env *RunEnv, input ToolInput, yield 
 	}
 	// Every call owns preparation state; shared host dependencies/session remain shared.
 	env = env.cloneForExecute(input.Attachments, env.async)
-	return t.execute(ctx, env, input, yield)
+	return t.execute(ctx, env, input.Clone(), yield)
 }
 
 // wrapHandlerError passes through [ToolError] and control errors; wraps other errors as internal [ToolError].

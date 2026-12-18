@@ -136,7 +136,7 @@ Output schemas are executable contracts for successful JSON result bytes. Builde
 - Runtime `Registry` is immutable. Use `RegistryBuilder` to add tools and middleware before `Build()`.
 - Production agent handlers: `NewTypedTool` and `NewPolicyToolFromSpec`.
 - Existing generic tools can be hardened with `NewPolicyTool`.
-- Policy-aware generic tools require an `ArgsBinder` that returns canonical raw bytes for the wrapped raw handler.
+- Every `ArgsBinder` must return matching final `ValidatedArgs.Raw` and `Value`. Include explicit clears such as `"recipients":[]`. The prepared profile and the handler see the same final bytes. Policy-aware generic tools require this binder.
 - Low-level constructors: `NewTool`, `NewStreamTool`, `NewDynamicToolFromSpec`, `NewProxyTool`.
 
 For full native call identity, control barriers and host-owned approval/recovery,

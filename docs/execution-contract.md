@@ -10,6 +10,53 @@ A wrapper applies current delivery class and metadata to fresh captured outcomes
 
 Snapshots preserve host-owned Go types rather than JSON-round-tripping typed values. Exported struct fields, pointer/map/slice/array data and cycles are defensively copied. Opaque private state, channel/function values and pointer-key identity are host-owned: hosts must keep those immutable for the invocation and supply trusted opaque binding for state affecting authorization/action. The library neither reflects into private fields nor manufactures a domain identity from model data. Repeated references/cycles are preserved within one cloned value, not as a universal alias graph across independently cloned components or overlapping subslices of different lengths. Slice capacity is not preserved. Delivery does not promise a deep copy of every borrowed host object; keep opaque/borrowed values immutable while they are consumed. See [result algebra and migration](migration-task41.md).
 
+## Final input and identity in v0.21.0
+
+`WithPolicy` sees the registry input before middleware. For authorization
+of the final action use `TypedToolSpec.Policy` or a prepared policy wrapper.
+The standard decoder retains the exact validated JSON after the last
+middleware. Missing keys, explicit null, zero, empty arrays and empty objects
+remain distinct, including nested fields tagged `omitempty`. Schema rules
+still decide which are allowed. The JSON boundary accepts one complete
+document with unique decoded object names, bounded depth and node count.
+Duplicates at any level, trailing data and truncated inputs fail before
+dispatch. Preserve numeric tokens including 9007199254740993, 1.0 and 1e0.
+
+Every custom `ArgsBinder` must return `ValidatedArgs.Raw` containing the
+final JSON. Bind once. For example a default of ten may map omission and
+null to `{"n":10}` while retaining `{"n":0}`. Apply transformations only
+when the handler observes that transformed action. The binder owns its
+domain validation. The library decodes the result into the declared type
+with UseNumber and checks agreement with the supplied public value before
+policy or profile callbacks. A missing or ambiguous Raw or a mismatch
+fails validation. The handler, typed policy, prepared checks and profile
+receive separate copies. Validators are reject-only. Dynamic map sanitizers
+return their final map through the same bounded JSON domain.
+
+A host supplying private proof fields must keep them immutable and bind any
+action-relevant private state, argument metadata, call metadata, credential
+revisions and hidden dependencies into its trusted operation identity and
+cache partition. Use deterministic decoders. Do not derive an action from
+pointer identity, backing storage or iteration order. Values without a
+faithful public JSON representation require an explicit host DTO and mapping.
+Use `NewInternalError(err)` for infrastructure failures in binders or validators.
+Cancellation and deadlines retain their causes. Invalid inputs are correctable.
+
+Custom tools call `ExecutePrepared(ctx, env, manifest, input, handler, yield)`
+with the validated final input. Remove the old Go-value parameter. Advertise
+`SupportsPreparedExecution() bool` only if every invocation reaches that
+boundary and every wrapper preserves it. Use the private input passed to
+the continuation. A profile can invoke it once. An error after an effect
+requires reconciliation before retry.
+
+The operation digest uses `toolsy.operation.input.v2` and the cache key uses
+`toolsy.cache.input.v2`. Both include the exact final bytes as binary data,
+including whitespace, key order and escape spelling. The operation still
+binds the host digest and separate CanonicalRules. The cache still binds
+the host partition. Both bind attachment order, MIME and contents. Stop
+writers and migrate journal state before changing generations. Discard
+old cache entries. There is no lookup under the old rules.
+
 ## Result cache
 
 The former idempotency middleware is removed. Result caching requires an explicit host `CacheEligibility` predicate evaluated after current authorization on every attempt. Idempotence or ReadOnly alone does not prove that an old answer is reusable. False bypasses partition, store and codec completely; predicate errors fail closed with INTERNAL. The callback receives a defensive prepared snapshot; host closures/ports must be concurrency-safe. A mandatory host partition callback receives prepared context, view, manifest and canonical input. An empty partition fails closed with INTERNAL. The host owns expiry/eviction and binds data revisions, credentials, principal/scope and all relevant dependency freshness to the partition. Eligibility must prove reuse safe even if simultaneous misses dispatch twice; the cache performs no deduplication. The cache key additionally includes manifest/schema, canonical JSON arguments and attachment contents. Cache hits still bind/authorize and never dispatch the handler.

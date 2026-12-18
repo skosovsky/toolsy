@@ -85,6 +85,7 @@ func TestPreparedBoundaryBindsEffectiveManifestAndCanonicalInput(t *testing.T) {
 	)
 	// Assert.
 	assert.Equal(t, "alias", observed.Manifest.Name)
-	assert.JSONEq(t, `{"a":1,"b":2}`, rawReceived)
+	assert.Equal(t, `{ "b":2, "a":1 }`, rawReceived)
+	assert.Equal(t, rawReceived, string(observed.Input.ArgsJSON))
 	assert.Equal(t, "object", alias.Manifest().Parameters["type"])
 }

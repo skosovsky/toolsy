@@ -169,10 +169,11 @@ func operationInputDigest(input ToolInput, hostDigest string) (string, error) {
 		attachments[i] = cacheAttachment{MIME: attachment.MimeType, Data: attachment.Data}
 	}
 	raw, err := json.Marshal(struct {
-		Args        json.RawMessage   `json:"args"`
+		Rules       string            `json:"rules"`
+		Args        []byte            `json:"args"`
 		Attachments []cacheAttachment `json:"attachments"`
 		HostDigest  string            `json:"host_digest"`
-	}{Args: input.ArgsJSON, Attachments: attachments, HostDigest: hostDigest})
+	}{Rules: "toolsy.operation.input.v2", Args: input.ArgsJSON, Attachments: attachments, HostDigest: hostDigest})
 	if err != nil {
 		return "", NewInternalError(err)
 	}

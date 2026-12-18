@@ -3,7 +3,8 @@ package toolsy
 import (
 	"context"
 	"fmt"
-	"maps"
+
+	"github.com/skosovsky/toolsy/internal/jsonschemax"
 )
 
 // ArgsBindRequest is the raw execution boundary passed to an [ArgsBinder].
@@ -20,7 +21,10 @@ type ValidatedArgs[T any] struct {
 	Metadata map[string]any
 }
 
-// ArgsBinder validates raw input and returns canonical typed args for the handler.
+// ArgsBinder validates input and returns final typed args and mandatory Raw JSON.
+// Raw must decode to the public Value. Bind hidden dependencies, including
+// action-relevant Metadata, to host identity and cache partition. Return
+// [NewInternalError] for infrastructure failures other than cancellation.
 type ArgsBinder[T any] func(ctx context.Context, req ArgsBindRequest) (ValidatedArgs[T], error)
 
 // ArgValidator validates typed arguments after schema parse.
@@ -178,6 +182,7 @@ func NewTypedTool[TSubject, TScope, TArgs, TResult, TEffect any](
 		if err != nil {
 			return err
 		}
+		input.ArgsJSON = bound.Raw
 		return executePreparedResult(
 			ctx,
 			env,
@@ -195,11 +200,11 @@ func NewTypedTool[TSubject, TScope, TArgs, TResult, TEffect any](
 			yield,
 		)
 	}
-	admit := func(ctx context.Context, call CallContext, input ToolInput) (any, error) {
+	admit := func(ctx context.Context, call CallContext, input ToolInput) ([]byte, error) {
 		bound, _, bindErr := validateTypedToolInput[TSubject, TScope, TArgs](
 			ctx, call, input, manifest, ext, spec.ArgsBinder, spec.ArgValidator,
 		)
-		return bound.Value, bindErr
+		return bound.Raw, bindErr
 	}
 	return &tool{manifest: manifest, manifestOwned: true, execute: execute, admit: admit}, nil
 }
@@ -223,10 +228,11 @@ func prepareTypedToolCall[TSubject, TScope, TArgs any](
 		return zeroArgs, zeroCtx, err
 	}
 	if policy != nil {
+		input.ArgsJSON = bound.Raw
 		req := TypedPolicyRequest[TSubject, TScope, TArgs]{
 			Manifest:  cloneManifestForPolicy(manifest),
 			Input:     input.Clone(),
-			Context:   callCtx,
+			Context:   cloneTypedArgValue(callCtx),
 			Args:      cloneTypedArgValue(bound.Value),
 			BoundArgs: cloneValidatedArgs(bound),
 		}
@@ -244,7 +250,7 @@ func validateTypedToolInput[TSubject, TScope, TArgs any](
 ) (ValidatedArgs[TArgs], TypedCallContext[TSubject, TScope], error) {
 	var zeroArgs ValidatedArgs[TArgs]
 	var zeroCtx TypedCallContext[TSubject, TScope]
-	callCtx, err := TypedContext[TSubject, TScope](call)
+	callCtx, err := TypedContext[TSubject, TScope](preparedContextSnapshot(call))
 	if err != nil {
 		return zeroArgs, zeroCtx, err
 	}
@@ -253,7 +259,7 @@ func validateTypedToolInput[TSubject, TScope, TArgs any](
 		return zeroArgs, zeroCtx, err
 	}
 	if argValidator != nil {
-		if argErr := argValidator(bound.Value); argErr != nil {
+		if argErr := argValidator(cloneTypedArgValue(bound.Value)); argErr != nil {
 			return zeroArgs, zeroCtx, wrapArgValidatorError(argErr)
 		}
 	}
@@ -269,21 +275,29 @@ func bindTypedArgs[TSubject, TScope, TArgs any](
 	argsBinder ArgsBinder[TArgs],
 ) (ValidatedArgs[TArgs], error) {
 	if argsBinder != nil {
+		if _, err := jsonschemax.Decode(input.ArgsJSON); err != nil {
+			return ValidatedArgs[TArgs]{}, wrapJSONParseError(err)
+		}
 		bound, err := argsBinder(ctx, ArgsBindRequest{
 			Manifest: cloneManifestForPolicy(manifest),
 			Input:    input.Clone(),
-			CallContext: CallContext{
+			CallContext: preparedContextSnapshot(CallContext{
 				Subject:  callCtx.Subject,
 				Scope:    callCtx.Scope,
 				Metadata: cloneCallMetadata(callCtx.Metadata),
-				Values:   maps.Clone(callCtx.Values),
-			},
+				Values:   callCtx.Values,
+			}),
 		})
 		if err != nil {
 			return ValidatedArgs[TArgs]{}, wrapArgValidatorError(err)
 		}
-		bound.Raw = append([]byte(nil), bound.Raw...)
-		bound.Metadata = cloneArgsMetadata(bound.Metadata)
+		if err := ctx.Err(); err != nil {
+			return ValidatedArgs[TArgs]{}, normalizeExecutionInterrupt(err)
+		}
+		bound = cloneValidatedArgs(bound)
+		if err := validateBoundValue(bound); err != nil {
+			return ValidatedArgs[TArgs]{}, err
+		}
 		return bound, nil
 	}
 	args, err := ext.ParseAndValidate(input.ArgsJSON)
@@ -411,6 +425,9 @@ func effectsToAny[TEffect any](effects []TEffect) []any {
 func wrapArgValidatorError(err error) error {
 	if err == nil {
 		return nil
+	}
+	if isContextInterrupt(err) {
+		return normalizeExecutionInterrupt(err)
 	}
 	if _, ok := AsToolError(err); ok {
 		return err

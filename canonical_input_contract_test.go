@@ -26,7 +26,8 @@ func TestCanonicalInputNormativeFixtures(t *testing.T) {
 	for _, fixture := range fixtures {
 		t.Run(fixture.ID, func(t *testing.T) {
 			type args struct {
-				N int64 `json:"n"`
+				N          int64    `json:"n"`
+				Recipients []string `json:"recipients,omitempty"`
 			}
 			var tool Tool
 			calls, snapshots, binds := 0, 0, 0
@@ -43,9 +44,10 @@ func TestCanonicalInputNormativeFixtures(t *testing.T) {
 					Description: "Canonical",
 					Handler: func(_ context.Context, _ TypedCallContext[NoSubject, NoScope], _ *RunEnv, bound ValidatedArgs[args]) (ToolResult[string, string], error) {
 						calls++
-						encoded, encodeErr := json.Marshal(bound.Value)
-						require.NoError(t, encodeErr)
-						assert.Equal(t, string(fixture.Canonical), string(encoded))
+						assert.Equal(t, string(fixture.Canonical), string(bound.Raw))
+						var expected args
+						require.NoError(t, json.Unmarshal(fixture.Canonical, &expected))
+						assert.Equal(t, expected, bound.Value)
 						return NewToolResult[string, string]("ok"), nil
 					},
 				}
