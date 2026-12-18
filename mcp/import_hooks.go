@@ -205,6 +205,8 @@ func (h *ClientHooks) lookup(session *sdk.ClientSession) *Importer {
 
 // Bind attaches an authenticated authority identity, never inferred from a
 // remote cacheScope or metadata. Changing identity requires a new binding.
+// Identity must be nonempty valid UTF-8. Encode opaque IDs consistently
+// across the entire identity namespace before binding.
 func (h *ClientHooks) Bind(session *sdk.ClientSession, identity string) (*Importer, error) {
 	h.mu.Lock()
 	defer h.mu.Unlock()

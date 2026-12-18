@@ -121,6 +121,18 @@ safe BridgeError text.
    the external system before taking further action. Retire the old
    importer, session and cache partitions.
 
+## Authenticated identity encoding
+
+In v0.20.9, `ClientHooks.Bind` accepted nonempty strings with malformed
+UTF-8. In v0.21.0 binding fails. Keep verified nonempty UTF-8 identities
+unchanged if the entire namespace is textual. For opaque IDs, reject empty
+input and encode **all** IDs in a new namespace. For example, apply
+`"v1:hex:" + hex.EncodeToString(raw)` to every byte sequence, including
+old textual IDs. Reserve the namespace separately from old keys. Never
+repair invalid bytes with a replacement character. Close old bindings
+and sessions, rebuild the catalog and isolate caches. Reconcile pending
+operations against authenticated host records before granting access.
+
 ## Local names and checkpoint cutover
 
 Use named fields in ImportConfig and ToolSnapshot literals. Set LocalNames

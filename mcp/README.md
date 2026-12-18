@@ -251,6 +251,11 @@ error to its HTTP response. SDK OAuth errors may retain sensitive response bodie
 in inspectable causes; use BridgeError for safe diagnostics and never log causes
 wholesale. OAuth consent and access scope do not replace core operation approval.
 
+`ClientHooks.Bind` requires a nonempty UTF-8 identity. Invalid UTF-8 now
+fails binding. For binary IDs use a single injective encoding for every
+identity in a new namespace, including previously textual values.
+See the [migration guide](../docs/migration-mcp-sdk.md).
+
 Bind identity is immutable. On principal/credential change close BOTH importer and
 host session, create a new OAuth/token partition and client session, then Bind again.
 An SDK cacheScope or model _meta/arguments is never an authority source. Use one
