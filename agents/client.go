@@ -76,11 +76,18 @@ func NewClient(baseURL string, opts ...func(*ClientOptions)) (*Client, error) {
 		opt(&o)
 	}
 	baseURL = strings.TrimSuffix(baseURL, "/")
+	redirect := httptool.CheckRedirectRemote(o.allowPrivateIPs, nil)
 	client, err := httptool.NewConfiguredSafeHTTPClient(
 		httptool.SafeDialOptions{ //nolint:exhaustruct_v5 // Unset fields retain safe defaults.
 			AllowPrivateIPs: o.allowPrivateIPs,
 		},
-		httptool.CheckRedirectRemote(o.allowPrivateIPs, nil),
+		func(next *http.Request, via []*http.Request) error {
+			if err := redirect(next, via); err != nil {
+				return err
+			}
+			next.Close = via[0].Close
+			return nil
+		},
 		o.HTTPSettings,
 	)
 	if err != nil {

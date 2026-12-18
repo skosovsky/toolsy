@@ -317,3 +317,108 @@ func checkHeldStream(t *testing.T, mode, status string, limit int) {
 		require.NoError(t, streamErr)
 	}
 }
+
+func TestStepBudgetBeforeLineEnd(t *testing.T) {
+	// Arrange. The last two bytes exceed the budget without an LF.
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte(":abcde\n:1"))
+		_ = http.NewResponseController(w).Flush()
+		<-r.Context().Done()
+	}))
+	defer server.Close()
+	policy := testPolicy()
+	policy.MaxEventBytes = 8
+	client := mustClient(t, server.URL, WithAllowPrivateIPs(true), WithStreamPolicy(policy))
+	// Act.
+	var failures []error
+	for _, err := range client.StreamSteps(t.Context(), "t", "") {
+		failures = append(failures, err)
+	}
+	// Assert.
+	require.Len(t, failures, 1)
+	require.ErrorIs(t, failures[0], textprocessor.ErrReadLimitExceeded)
+	// Two full events in one read have independent budgets.
+	_, _, _, err := parseSSESteps(
+		t.Context(),
+		strings.NewReader(":abcde\n\n:abcde\n\n"),
+		8,
+		func(Step, error) bool { return true },
+	)
+	require.NoError(t, err)
+}
+
+func TestDeliveredFinalEndsStream(t *testing.T) {
+	// Arrange.
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte(stepFrame("done", "completed", true)))
+	}))
+	defer server.Close()
+	client := mustClient(t, server.URL, WithAllowPrivateIPs(true), WithStreamPolicy(testPolicy()))
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	// Act. A consumer can cancel on the first terminal observation.
+	var seen []string
+	for step, err := range client.StreamSteps(ctx, "t", "") {
+		require.NoError(t, err)
+		seen = append(seen, step.Status)
+		if step.IsLast {
+			cancel()
+		}
+	}
+	// Assert.
+	require.Equal(t, []string{"completed"}, seen)
+}
+
+func TestStepStreamDoesNotReuseHTTP1(t *testing.T) {
+	for _, limit := range []int{32, 4096} {
+		t.Run(strconv.Itoa(limit), func(t *testing.T) {
+			// Arrange. A permitted same-origin redirect must retain the close policy.
+			var closed atomic.Int32
+			var stream, rest atomic.Value
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.Method == http.MethodPost {
+					rest.Store(r.RemoteAddr)
+					w.WriteHeader(http.StatusNoContent)
+					return
+				}
+				if r.Close {
+					closed.Add(1)
+				}
+				if r.URL.Path != "/target" {
+					http.Redirect(w, r, "/target", http.StatusTemporaryRedirect)
+					return
+				}
+				stream.Store(r.RemoteAddr)
+				_, _ = w.Write([]byte(stepFrame("s", "completed", true)))
+				_ = http.NewResponseController(w).Flush()
+				_, _ = w.Write([]byte(strings.Repeat("x", 128*1024)))
+			}))
+			defer server.Close()
+			client := mustClient(
+				t,
+				server.URL,
+				WithAllowPrivateIPs(true),
+				WithMaxSSEStreamBytes(limit),
+				WithStreamPolicy(testPolicy()),
+			)
+			// Act.
+			var results []error
+			for _, err := range client.StreamSteps(t.Context(), "t", "") {
+				results = append(results, err)
+			}
+			err := client.CancelTask(t.Context(), "t", "")
+			// Assert.
+			require.NoError(t, err)
+			require.Len(t, results, 1)
+			if limit == 32 {
+				require.ErrorIs(t, results[0], textprocessor.ErrReadLimitExceeded)
+			} else {
+				require.NoError(t, results[0])
+			}
+			require.EqualValues(t, 2, closed.Load())
+			require.NotNil(t, stream.Load())
+			require.NotNil(t, rest.Load())
+			require.NotEqual(t, stream.Load(), rest.Load())
+		})
+	}
+}

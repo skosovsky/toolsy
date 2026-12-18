@@ -45,6 +45,8 @@ func (c *Client) streamStepsOnce(
 	if err != nil {
 		return "", false, fmt.Errorf("agents: stream steps request: %w", err)
 	}
+	// HTTP/1 keep-alive can drain unread SSE data even after Body.Close.
+	req.Close = true
 	req.Header.Set("Accept", "text/event-stream")
 	if lastEventID != "" {
 		req.Header.Set("Last-Event-ID", lastEventID)
@@ -164,7 +166,10 @@ func parseSSEStepsWithState(
 ) (string, bool, bool, error) {
 	scanner := bufio.NewScanner(r)
 	scanner.Buffer(nil, maxStreamBytes+1)
-	scanner.Split(splitSSELines)
+	eventBytes := 0
+	scanner.Split(func(data []byte, atEOF bool) (int, []byte, error) {
+		return splitSSELines(data, atEOF, maxStreamBytes-eventBytes)
+	})
 	var data, id string
 	var lastID string
 	if state != nil {
@@ -172,7 +177,6 @@ func parseSSEStepsWithState(
 	}
 	var idPresent bool
 	var done, yieldedAny bool
-	eventBytes := 0
 	for scanner.Scan() {
 		if ctx.Err() != nil {
 			return lastID, done, yieldedAny, ctx.Err()
@@ -279,8 +283,6 @@ func classifySSEScanError(ctx context.Context, scanErr error, maxStreamBytes int
 
 // StreamSteps reads the explicitly documented toolsy step-stream v1 extension.
 // Reconnect resumes observations only; it never creates or executes remote tasks.
-//
-//nolint:gocognit // Sequential read/reconnect gates preserve callback cancellation and shared budget.
 func (c *Client) StreamSteps(ctx context.Context, taskID, authHeader string) iter.Seq2[Step, error] {
 	return func(yield func(Step, error) bool) {
 		var zero Step
@@ -303,7 +305,7 @@ func (c *Client) StreamSteps(ctx context.Context, taskID, authHeader string) ite
 				state.deliver(yield),
 			)
 			state.lastID = last
-			if state.stopped {
+			if state.stopped || done {
 				return
 			}
 			if streamCtx.Err() != nil {
@@ -312,9 +314,6 @@ func (c *Client) StreamSteps(ctx context.Context, taskID, authHeader string) ite
 			}
 			if err != nil {
 				yield(zero, remoteReadError(taskID, err))
-				return
-			}
-			if done {
 				return
 			}
 			if attempt >= c.opts.streamPolicy.MaxReconnects {
@@ -413,9 +412,13 @@ func (s *streamState) deliver(yield func(Step, error) bool) func(Step, error) bo
 
 // splitSSELines retains terminators so CRLF cannot evade physical event budgets.
 // The supported extension accepts LF and CRLF frames, not bare-CR framing.
-func splitSSELines(data []byte, atEOF bool) (int, []byte, error) {
+func splitSSELines(data []byte, atEOF bool, remaining int) (int, []byte, error) {
 	if i := bytes.IndexByte(data, '\n'); i >= 0 {
 		return i + 1, data[:i+1], nil
+	}
+	// A peer may stop mid-line without closing the connection.
+	if len(data) > remaining {
+		return 0, nil, bufio.ErrTooLong
 	}
 	if atEOF && len(data) > 0 {
 		return len(data), data, nil
