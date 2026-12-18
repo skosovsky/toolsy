@@ -1,3 +1,6 @@
+> Historical migration. For v0.21.0 follow the [cutover guide](releases/v0.21.0/NOTICE.md).
+> Rebuild cache keys and migrate journals offline before restoring state.
+
 # Prepared execution and explicit streams
 
 ## Result cache

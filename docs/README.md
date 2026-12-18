@@ -1,7 +1,7 @@
 # Current API and integration reference
 
-Use current source contracts below. [Task41 migration](migration-task41.md) records
-breaking changes and retained boundaries.
+Use the contracts below and the [v0.21.0 migration notice](releases/v0.21.0/NOTICE.md).
+[Task41 migration](migration-task41.md) records an earlier transition.
 
 | Area | Current reference |
 | --- | --- |

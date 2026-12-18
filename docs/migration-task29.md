@@ -1,3 +1,7 @@
+> Historical migration. For v0.21.0 follow the [cutover guide](releases/v0.21.0/NOTICE.md).
+> References to the retired MCP client, transport settings and error mapping
+> do not apply to the [SDK adapter](../mcp/README.md).
+
 > Historical task29 migration. For current HTTP settings and lifecycle use [task41](migration-task41.md); MergeHTTPClient and custom HTTPClient options have been removed.
 
 # Migration guide: Task29 Enterprise Toolkits

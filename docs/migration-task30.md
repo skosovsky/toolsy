@@ -1,3 +1,7 @@
+> Historical migration. For v0.21.0 follow the [cutover guide](releases/v0.21.0/NOTICE.md).
+> References to the retired MCP client, transport settings and error mapping
+> do not apply to the [SDK adapter](../mcp/README.md).
+
 # Migration guide: task30 (Fail-Closed read operations)
 
 Task30 extends task29 architectural goals (Engine/IoC — already delivered in task29) with a **breaking read I/O contract**: transport reads fail closed; explicit opt-in truncation is a separate API.

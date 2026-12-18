@@ -99,7 +99,7 @@ govulncheck ./...
 Run the Make integration and e2e profiles separately on isolated resources.
 On the original 25-module workspace compare the Go 1.27.1 scan with Go
 1.27.5, then with x/net v0.64.0 in a disposable workspace only. The actual
-module graphs target x/net v0.65.0, mimetype v1.4.16, validator v10.30.6,
+module graphs target x/net v0.65.0, mimetype v1.4.17, validator v10.30.6,
 google/jsonschema-go v0.4.4, santhosh-tekuri/jsonschema/v6 v6.0.3,
 x/mod v0.44.0, x/text v0.45.0, x/crypto v0.62.0, x/sync v0.25.0,
 x/sys v0.51.0, x/term v0.49.0, x/time v0.16.0, x/tools v0.54.0,
@@ -124,7 +124,7 @@ Every discovered module is tested and published, including both example modules.
 Nested module paths must equal the root module path plus their repository directory.
 `go.work` remains an optional development convenience; Make and release ignore it.
 
-The host dispatch example has its own go.mod and pinned prompty/flowy/guardy
+`examples/host_dispatch_integration` has its own go.mod and pinned prompty/flowy/guardy
 versions. Its local root replacement checks the current Toolsy implementation.
 Semantic fixtures use integration / TestIntegration; no sibling checkout or
 copied recipe is required.

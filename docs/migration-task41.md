@@ -1,6 +1,8 @@
-# Task 41 API migration
+> Historical migration. For v0.21.0 follow the [cutover guide](releases/v0.21.0/NOTICE.md).
+> References to the retired MCP client, transport settings and error mapping
+> do not apply to the [SDK adapter](../mcp/README.md).
 
-For the v0.20.9 to v0.21.0 cutover, follow the [migration checklist](releases/v0.21.0/NOTICE.md) before sharing state with a rebuilt worker.
+# Task 41 API migration
 
 Current API references and installation/module alignment are indexed in
 [docs/README](README.md); runnable host recipes in [examples](../examples/README.md).
@@ -19,9 +21,7 @@ upgrade both cross that boundary. Same-origin GET/HEAD redirects retain headers.
 The default web scraper and remote document reader use the same helper, so
 their GET redirects must also remain within the original origin; supply the
 final URL explicitly. Their initial URL validation remains correctable; a
-refused redirect does not. MCP HTTP also uses this helper: POST RPCs and DELETE
-session termination do not redirect, GET/HEAD stay in the original origin, and
-method-changing RPC redirects use the same typed refusal contract.
+refused redirect does not.
 
 `httptool.CheckRedirectAllowed` still permits whitelisted GET/HEAD redirects,
 removing Authorization, Cookie and Proxy-Authorization on origin changes.
@@ -156,9 +156,7 @@ See the runbook for inspection, recovery, abandonment and archival.
 
 Replace `WithHTTPClient` / `Options.HTTPClient` and `MergeHTTPClient` with explicit
 `httptool.ClientSettings{Timeout: ..., TLSConfig: ...}` through
-`WithHTTPSettings` / `Options.HTTPSettings`. MCP uses
-`WithStreamableHTTPSettings` instead of `WithStreamableHTTPClient`; invalid
-settings fail Start, and transport Close releases its owned idle pool. Custom Do, transport, proxy, roots or
+`WithHTTPSettings` / `Options.HTTPSettings`. Custom Do, transport, proxy, roots or
 tracing clients are no longer silently accepted. Roots/client certificates belong
 in TLSConfig and are applied to the pinned safe transport; custom Do/proxy/dial
 ports are unsupported. TLSConfig is cloned. Referenced root pools, certificate
@@ -382,48 +380,9 @@ fenced reconciliation. Codec and opaque host value ownership remain unchanged.
 
 ## R13 / D20 / D21 / D22 — MCP correlation and bounded discovery
 
-Clear break: WithLogger becomes WithStdioLogger. Replace the old combined
-WithStdioMaxStreamBytes / WithStreamableHTTPMaxStreamBytes options with
-WithStdioLimits / WithStreamableHTTPLimits using TransportLimits. Frame/queue/
-in-flight/lifetime bounds have separate meanings. Default frames are 1MiB,
-retained outgoing bytes 16MiB and in-flight requests 64; lifetime zero is unlimited.
-Set MaxLifetimeBytes explicitly if process/per-response total traffic must be
-bounded. Set a larger frame cap explicitly for large responses or requests.
-Negative/nil transport/client options fail early. FrameByteCapTransport.MaxFrameBytes
-replaces the old StreamByteCapTransport.MaxStreamBytes custom facet.
-
-Clear break: Client.ListTools becomes ListToolsPage; it never updates tool routing
-authority, even for a single complete page. Use DiscoverTools for a full typed
-validated snapshot and transactional publication, or Discover (formerly GetTools)
-for generated proxies. Full discovery bounds aggregate raw bytes/items/pages/
-cursors before accumulating descriptors/compiling schemas; input and output schemas
-must validate before authority publication. Original page cache hints remain in
-ToolDiscovery.Pages, with no fabricated aggregate TTL. Update manual HTTP callers
-that previously relied on the single-page ListTools side effect. Host authorization
-and cache freshness are still separate from remote descriptors/mapper properties.
-
-Locally canceled subscriptions retain bounded ID correlation (64 active/1024
-tracked IDs/one minute by default). Capacity reserves eventual retirement space;
-new Listen fails at saturation instead of evicting live/retired routes. Late ACKs
-and notifications for retained locally canceled IDs do not alter generations or
-cancel unrelated subscriptions. Outside the configured time window the strict
-unknown-ID policy applies again. Truly unknown/malformed traffic remains a protocol
-error. Configure SubscriptionLimits for the trusted deployment's cancellation and
-latency envelope; custom transports must not reuse IDs in that window. This is
-bounded correlation, not a claim to accept arbitrary infinitely delayed traffic.
-
-See [MCP limits and minimal transport](../mcp/README.md#transport-discovery-and-subscription-limits)
-for supported callback, queue, overflow, framing and cancellation guarantees.
-
-R13 publication checks cancellation under the authority lock immediately before
-starting the synchronous commit. Once `ReplaceToolHeaderBindings` starts, later
-cancellation cannot roll back a successful commit. This trusted facet must replace
-atomically (errors retain old bindings), finish in bounded time, and must not
-reenter Client methods. Holding the authority lock preserves matching client and
-transport snapshots; a reentrant transaction would require a different port
-contract. Descriptor mapper callbacks retain their existing reentry behavior.
-Transport queue/count refusals expose `TransportLimitError` with
-`ErrTransportLimitExceeded`; frame failures preserve `ErrReadLimitExceeded`.
+The former transport and discovery APIs have been retired. The host owns
+transport settings and session lifetime. See [SDK migration](migration-mcp-sdk.md)
+and the [adapter contract](../mcp/README.md) for discovery and routing.
 
 ## R14 / D28 — host descendants and failed cleanup outcomes
 
@@ -713,7 +672,8 @@ uses named fields and demonstrates challenge, bound issuance and durable replay.
 
 `RestoreOperationStore` now rejects incomplete reverse record/grant/reservation
 links, including grant-bearing records without a consumed reservation and
-approval expiry on a grantless record. Correct snapshots require no format change.
+approval expiry on a grantless record. The v0.21.0 journal format requires an
+[offline migration](releases/v0.21.0/NOTICE.md) even for valid v0.20.9 snapshots.
 A malformed historical image must be reconciled from authenticated host evidence;
 do not invent a reservation, clear the journal, or reissue an old operation merely
 to make restore succeed. Validation checks structure, not authenticity or external

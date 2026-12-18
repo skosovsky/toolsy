@@ -3,7 +3,9 @@
 ## Unreleased
 
 See the [v0.21.0 migration notice](docs/releases/v0.21.0/NOTICE.md).
-Empty permissions deny access. Approval and cache identity use final input
+An empty or nil tool selection in `Registry.View` or `Registry.Subset` exposes
+zero tools. An empty `RunPolicy.AllowedTools` leaves the current catalog
+unchanged. Approval and cache identity use final input
 bytes. Back up the previous journal before the offline migration. Rebuild
 MCP routes and validate stored rounds before allowing any delivery.
 
