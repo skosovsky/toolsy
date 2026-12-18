@@ -463,11 +463,22 @@ reg, err := toolsy.NewRegistryBuilder(
 ).Add(tools...).Build()
 ```
 
-Error propagation differs by execution path:
+Choose an execution path according to the outcome your host needs.
 
-- `Registry.Execute(...)` returns middleware/tool error directly.
-- `Registry.ExecuteIter(...)` emits the error as iterator error.
-- `Registry.ExecuteBatchStream(...)` converts non-suspend execution failures (including pre-tool failures like missing tool, validator rejection, and shutdown, plus tool/middleware failures) to `Chunk{IsError: true, MimeType: MimeTypeToolErrorJSON}`, while `ErrStreamAborted` and context cancellation are returned as errors.
+- Use `Execute` or `Session.RunCall` when you need the cause of an interruption.
+  Check the returned error with `errors.Is`. A binder or validator can return
+  `context.Canceled` or `context.DeadlineExceeded` while the caller is still active.
+  In v0.21.0 these are infrastructure failures, including when wrapped.
+- `ExecuteIter` on a registry, view or session normally yields a terminal error.
+  It suppresses ordinary interrupts, even local timeouts. Access denials and
+  outcomes requiring reconciliation have [separate rules](docs/public-api-contracts.md).
+- `ExecuteBatchStream` on a registry or view reports ordinary failures such as
+  missing tools, invalid arguments and shutdown as error chunks. Check `IsError`.
+  Caller cancellation, stream abort and suspension return errors. A local
+  interrupt can leave a call without a chunk and the batch error nil.
+
+Track each expected outcome by call ID. Missing output alone proves neither
+success nor the absence of effects. Reconcile uncertain operations before retrying.
 
 Every call using `WithBudget()` must supply a valid host `BudgetTracker` with
 `Put(env, DepKeyBudget, tracker)`. Missing or malformed dependencies fail closed.
