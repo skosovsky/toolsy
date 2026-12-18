@@ -68,7 +68,8 @@ def check(state, version, mode, temp):
     paths = (state / "module-paths").read_text().splitlines()
     modules = dict(zip(paths, dirs, strict=True))
     os.environ.update(GOENV="off", GOWORK="off", GOFLAGS="-modcacherw", GONOPROXY="none",
-                      GOCACHE=str(temp / "build"), GOMODCACHE=str(temp / "modules"), GOSUMDB="sum.golang.org",
+                      GOPATH=str(temp / "go"), GOCACHE=str(temp / "build"),
+                      GOMODCACHE=str(temp / "modules"), GOSUMDB="sum.golang.org",
                       GONOSUMDB=paths[0], GOPROXY=proxy.as_uri() + ",https://proxy.golang.org")
     graph = {}
     for path, base in modules.items():

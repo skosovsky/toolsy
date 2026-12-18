@@ -147,7 +147,7 @@ func TestE2ECurrentModuleArtifacts(t *testing.T) {
 	env := []string{
 		"GOENV=off", "GOFLAGS=-modcacherw", "GOPROXY=" + uri + ",https://proxy.golang.org",
 		"GONOPROXY=none", "GONOSUMDB=github.com/skosovsky/toolsy,github.com/skosovsky/toolsy/*",
-		"GOSUMDB=sum.golang.org", "GOMODCACHE=" + filepath.Join(t.TempDir(), "modcache"),
+		"GOSUMDB=sum.golang.org", "GOPATH=" + t.TempDir(), "GOMODCACHE=" + filepath.Join(t.TempDir(), "modcache"),
 	}
 	// Act / Assert: resolve and compile every discovered module without replacements.
 	consume(t, version, env, paths)
