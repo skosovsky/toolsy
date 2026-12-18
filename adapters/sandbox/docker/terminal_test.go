@@ -249,3 +249,128 @@ func TestFirstFailurePrecedesCleanup(t *testing.T) {
 		})
 	}
 }
+
+type finalRead struct {
+	data []byte
+	err  error
+}
+
+func (r *finalRead) Read(p []byte) (int, error) {
+	if len(r.data) == 0 {
+		return 0, io.EOF
+	}
+	n := copy(p, r.data)
+	r.data = r.data[n:]
+	if len(r.data) == 0 {
+		return n, r.err
+	}
+	return n, nil
+}
+
+func TestFrameBoundaryPreservesTransportFailure(t *testing.T) {
+	fault := errors.New("stream lost")
+	for _, tc := range []struct {
+		name string
+		data []byte
+		err  error
+	}{
+		{"header", []byte{1, 0, 0, 0, 0, 0, 0, 0}, fault},
+		{"payload", muxLogs("x", ""), fault},
+		{"stderr", muxLogs("", "y"), fault},
+		{"partial", muxLogs("xx", "")[:9], fault},
+		{"complete", muxLogs("x", ""), io.EOF},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			body := &failedCloseBody{Reader: &finalRead{data: tc.data, err: tc.err}}
+			port := &failedCloseClient{body: body}
+			sb, err := New(WithClient(port))
+			require.NoError(t, err)
+
+			result, err := sb.Run(t.Context(), exectool.RunRequest{Language: "bash"})
+
+			require.True(t, port.removed)
+			require.Equal(t, 1, body.count)
+			if errors.Is(tc.err, io.EOF) {
+				require.NoError(t, err)
+				require.Equal(t, "x", result.Stdout)
+				return
+			}
+			require.ErrorIs(t, err, fault)
+			require.ErrorIs(t, err, exectool.ErrSandboxFailure)
+			require.Empty(t, result.Stdout)
+			require.Empty(t, result.Stderr)
+		})
+	}
+}
+
+type partialCreate struct {
+	mockClient
+
+	id                   string
+	cancel               context.CancelFunc
+	createErr, removeErr error
+	removedID            string
+}
+
+func (c *partialCreate) ContainerCreate(
+	context.Context,
+	client.ContainerCreateOptions,
+) (client.ContainerCreateResult, error) {
+	if c.cancel != nil {
+		c.cancel()
+	}
+	return client.ContainerCreateResult{ID: c.id}, c.createErr
+}
+
+func (c *partialCreate) ContainerRemove(
+	ctx context.Context,
+	id string,
+	opts client.ContainerRemoveOptions,
+) (client.ContainerRemoveResult, error) {
+	c.removedID = id
+	result, err := c.mockClient.ContainerRemove(ctx, id, opts)
+	return result, errors.Join(err, c.removeErr)
+}
+
+func TestCreateOwnershipOnInterruption(t *testing.T) {
+	failure := errors.New("partial response")
+	for _, tc := range []struct {
+		name, id                   string
+		cancel                     bool
+		createErr, removeErr, want error
+	}{
+		{"partial", "owned", false, failure, nil, failure},
+		{"cancel", "owned", true, context.Canceled, nil, context.Canceled},
+		{"late", "owned", true, nil, nil, context.Canceled},
+		{"cleanup", "owned", false, failure, errors.New("remove failed"), failure},
+		{"unknown", "", false, failure, nil, failure},
+		{"missing", "", false, nil, nil, exectool.ErrSandboxFailure},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+			port := &partialCreate{id: tc.id, createErr: tc.createErr, removeErr: tc.removeErr}
+			if tc.cancel {
+				port.cancel = cancel
+			}
+			sb, err := New(WithClient(port))
+			require.NoError(t, err)
+
+			_, err = sb.Run(ctx, exectool.RunRequest{Language: "bash"})
+
+			require.ErrorIs(t, err, tc.want)
+			require.False(t, port.started)
+			require.Equal(t, tc.id != "", port.removed)
+			require.Equal(t, tc.id, port.removedID)
+			if tc.id != "" {
+				require.NoError(t, port.removeCtxErr)
+				require.Positive(t, port.removeDeadlineIn)
+			}
+			if tc.removeErr != nil || tc.id == "" {
+				require.ErrorIs(t, err, exectool.ErrSandboxCleanup)
+			} else {
+				require.NotErrorIs(t, err, exectool.ErrSandboxCleanup)
+			}
+		})
+	}
+}

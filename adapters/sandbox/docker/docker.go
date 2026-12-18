@@ -47,7 +47,9 @@ func classifySetupError(runCtx context.Context, err error, op string) error {
 
 // Client is the focused Docker lifecycle port used by this adapter.
 // Info must truthfully report mandatory daemon capabilities; all methods must
-// respect their contexts. ContainerLogs owns a reader whose Close unblocks reads.
+// respect their contexts. A nonempty ContainerCreate ID transfers ownership
+// of this request's container even on error. Never return an unrelated ID.
+// ContainerLogs transfers a reader only on success. Close must unblock reads.
 // ContainerWait delivers exactly one status or error, including on cancellation.
 // The daemon must have local access to the configured workspace path.
 type Client interface {
@@ -181,8 +183,13 @@ func (s *Sandbox) Run(ctx context.Context, req exectool.RunRequest) (result exec
 	create.Config = &cfg
 	create.HostConfig = hostConfig(s.policy, workspace)
 	created, err := s.client.ContainerCreate(ctx, create)
-	if err != nil {
-		return exectool.RunResult{}, classifySetupError(ctx, err, "create container")
+	if strings.TrimSpace(created.ID) == "" {
+		missing := errors.New("no container ID returned")
+		if err == nil {
+			err = missing
+		}
+		primary := classifySetupError(ctx, err, "create container")
+		return result, sandboxfs.WithCleanupError(primary, "docker", "confirm container removal", missing)
 	}
 
 	defer func() {
@@ -199,6 +206,10 @@ func (s *Sandbox) Run(ctx context.Context, req exectool.RunRequest) (result exec
 		)
 	}()
 
+	// A partially decoded response can carry both the owned ID and an error.
+	if err != nil || ctx.Err() != nil {
+		return result, classifySetupError(ctx, errors.Join(err, ctx.Err()), "create container")
+	}
 	var startOpts client.ContainerStartOptions
 	if _, err = s.client.ContainerStart(ctx, created.ID, startOpts); err != nil {
 		return exectool.RunResult{}, classifySetupError(ctx, err, "start container")
@@ -424,6 +435,10 @@ func (s *Sandbox) collectContainerLogs(
 		fail(collectionFailure(err))
 		return output
 	}
+	if logs == nil {
+		fail(collectionFailure(errors.New("missing log stream")))
+		return output
+	}
 	closeLogs := sync.OnceValue(logs.Close)
 	stopClose := context.AfterFunc(logsCtx, func() {
 		fail(collectionFailure(logsCtx.Err()))
@@ -455,8 +470,25 @@ func encodeEnv(env map[string]string) []string {
 	return out
 }
 
+// ReadFull and CopyN discard an error that arrives with the last required
+// byte. Retain that error for the next frame instead of asking for more data.
+type frameReader struct {
+	source   io.Reader
+	terminal error
+}
+
+func (r *frameReader) Read(p []byte) (int, error) {
+	if r.terminal != nil {
+		return 0, r.terminal
+	}
+	n, err := r.source.Read(p)
+	r.terminal = err
+	return n, err
+}
+
 // demuxLogs rejects partial headers/payloads: Docker's StdCopy treats a short final header as EOF.
-func demuxLogs(src io.Reader, stdout, stderr io.Writer) error {
+func demuxLogs(stream io.Reader, stdout, stderr io.Writer) error {
+	src := &frameReader{source: stream, terminal: nil}
 	var header [8]byte
 	for {
 		n, err := io.ReadFull(src, header[:])

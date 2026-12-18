@@ -66,7 +66,8 @@ guarantee the digest is present locally.
 
 Replace docker/docker v28.5.2 with github.com/moby/moby/client v0.6.4 and
 github.com/moby/moby/api v1.57.1. The default constructor reads DOCKER_HOST
-and negotiates the API automatically. Use a local Unix socket. Rebuild custom
+and negotiates the API automatically. It ignores DOCKER_API_VERSION. To select
+a fixed API, supply a configured local Moby client via WithClient. Use a local Unix socket. Rebuild custom
 clients with the options and result types in [Client](docker.go). ContainerWait
 must send one terminal status or error even on cancellation. Closing one channel does not indicate whether the
 other delivered a message. The adapter drains a pending wait concurrently
@@ -76,6 +77,13 @@ when forced removal succeeds. Close must return promptly. The first execution
 failure interrupts the other operation before waiting for kill or log close.
 A deadline reached during cleanup cannot replace the original execution error.
 Caller cancellation and caller deadlines still take precedence.
+
+Return a nonempty ID from ContainerCreate only for a container owned by that
+request. That ID transfers cleanup responsibility even alongside an error.
+A failed or cancelled create never proceeds to start. Without an ID the adapter
+cannot confirm removal and reports CleanupError for host reconciliation.
+ContainerLogs transfers an owned stream only on success. A transport error
+delivered with the last byte of a complete frame still fails the run.
 
 WithClient accepts the exported focused Client interface. It contains only daemon
 capability discovery and owned container lifecycle/log methods; the Moby SDK client
