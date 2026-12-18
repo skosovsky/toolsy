@@ -458,7 +458,8 @@ func manualRound(t *testing.T, method string) {
 	require.NoError(t, json.Unmarshal(<-peer.params, &params))
 	require.Equal(t, state, params.RequestState)
 	// Compare the wire token before an SDK decode can collapse 7.0 to 7.
-	require.Equal(t, `{"question":{"action":"accept","content":{"value":7}}}`, string(params.InputResponses))
+	expected := json.RawMessage(`{"question":{"action":"accept","content":{"value":7}}}`)
+	require.Equal(t, expected, params.InputResponses)
 }
 
 func TestAuditVersionMismatch(t *testing.T) {
