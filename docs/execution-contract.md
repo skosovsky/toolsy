@@ -33,6 +33,12 @@ fails validation. The handler, typed policy, prepared checks and profile
 receive separate copies. Validators are reject-only. Dynamic map sanitizers
 return their final map through the same bounded JSON domain.
 
+Promoted public fields participate in the comparison and defensive copies.
+Export anonymous fields unless they embed a struct by value. The extractor
+rejects unexported embedded pointers and other non-struct embeddings.
+For structs with custom JSON or text codecs, the decoded representation
+must also match private state (for example the instant in time.Time).
+
 A host supplying private proof fields must keep them immutable and bind any
 action-relevant private state, argument metadata, call metadata, credential
 revisions and hidden dependencies into its trusted operation identity and
@@ -137,7 +143,7 @@ Attempt IDs cannot be recycled within a logical operation, even after several re
 
 `Inspect` is a host-only non-mutating read; it never claims/reserves/consumes or advances a lease. Host continuation errors carry a binding/attempt or uncertain record. `ReconcileOperation` reads that binding and calls a trusted host `OperationReconciler` only for unknown or expired-in-progress state. The callback returns evidence, not a target binding: resolution is fenced to the inspected identity/attempt. No handler is dispatched by inspection or reconciliation. Completed outcomes are replayed only through the current authorized execution boundary, not returned as model output by this host port. Callback failure is a distinct `ReconciliationError` and leaves journal state unchanged.
 
-The normative state table is `testdata/execution/operation-transitions.json`. `MemoryOperationStore` implements atomic grant/claim, binding checks, fencing, lease uncertainty and trusted reconciliation. `OperationProfile` buffers one terminal result, persists it before delivery and requests host approval without executing the handler. The host preparation callback must derive a canonical digest (including attachments and secret reference identity) and a redacted description from the same prepared snapshot. Grant issuance and resolution are host-only authority; proof text is provenance, not authentication.
+The normative state table is `testdata/execution/operation-transitions.json`. `MemoryOperationStore` implements atomic grant/claim, binding checks, fencing, lease uncertainty and trusted reconciliation. `OperationProfile` buffers one terminal result, persists it before delivery and requests host approval without executing the handler. The host preparation callback must provide a nonempty dependency digest (including secret reference identity) and a redacted description of the same prepared action. A fixed digest suffices for invariant dependencies. The library binds arguments and attachments independently, preserving binary host digests, cache partitions and MIME bytes. Grant issuance and resolution are host-only authority; proof text is provenance, not authentication.
 
 The memory store is not durable. `adapters/execution/filejournal` provides a bounded local durable adapter on Linux/macOS using advisory interprocess locking and file/directory sync. Reopen, concurrent independent handles and subprocess claim tests exercise recovery and claim atomicity. A separate process exits after writing an external-effect receipt but before result persistence; recovery refuses blind dispatch and replays only a trusted reconciled outcome. The state-table fixture is exercised by `TestOperationNormativeTransitions`. `TestOperationTerminalStreamFailureAfterEffectRemainsUnknown` composes the actual terminal builder with the operation profile: invalid/duplicate/aborted terminal after an effect remains unknown and never re-dispatches on repeated delivery. `TestApprovalUsesCanonicalRedactedSnapshotAndSecretFreshness` verifies that redacted UI describes normalized arguments and rotating the host's opaque credential revision invalidates an existing grant. These fixtures demonstrate the supported local claim/recovery contract, not universal remote effect certainty. Current task41 checklist evidence is indexed in [the documentation audit](task41-documentation-checklist.md); whole-candidate acceptance is a separate gate.
 

@@ -95,7 +95,7 @@ func NewDynamicToolFromSpec(spec DynamicToolSpec) (Tool, error) {
 		if validateArgs == nil {
 			return decoded, nil
 		}
-		candidate := deepCloneMap(decoded)
+		candidate := cloneTypedArgValue(decoded)
 		if err := validateArgs(ctx, candidate); err != nil {
 			return nil, wrapArgValidatorError(err)
 		}
@@ -164,5 +164,5 @@ func bindDynamicChange(input *ToolInput, compiled schemaValidator, candidate map
 		return nil, err
 	}
 	input.ArgsJSON = raw
-	return deepCloneMap(candidate), nil
+	return cloneTypedArgValue(candidate), nil
 }

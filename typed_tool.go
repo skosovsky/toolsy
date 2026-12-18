@@ -432,7 +432,9 @@ func wrapArgValidatorError(err error) error {
 	if _, ok := AsToolError(err); ok {
 		return err
 	}
-	return NewValidationError(err.Error())
+	failure := NewValidationError(err.Error())
+	failure.Err = fmt.Errorf("%w: %w", ErrValidation, err)
+	return failure
 }
 
 func wrapResultValidatorError(err error) error {

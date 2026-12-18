@@ -11,8 +11,9 @@ import (
 )
 
 // OperationIntent comes from an authenticated host, never model arguments.
-// Digest must bind canonical arguments AND attachments, including secret identity
-// changes. DisplayJSON is a bounded redacted description of that same snapshot.
+// CanonicalDigest binds host dependencies, including secret identity changes.
+// The library additionally binds final argument bytes and attachments.
+// DisplayJSON is a bounded redacted description of the prepared action.
 type OperationIntent struct {
 	Namespace, Scope, Subject, OperationID             string
 	PolicyFingerprint, CanonicalDigest, CanonicalRules string
@@ -166,14 +167,14 @@ func operationInputDigest(input ToolInput, hostDigest string) (string, error) {
 	}
 	attachments := make([]cacheAttachment, len(input.Attachments))
 	for i, attachment := range input.Attachments {
-		attachments[i] = cacheAttachment{MIME: attachment.MimeType, Data: attachment.Data}
+		attachments[i] = cacheAttachment{MIME: []byte(attachment.MimeType), Data: attachment.Data}
 	}
 	raw, err := json.Marshal(struct {
 		Rules       string            `json:"rules"`
 		Args        []byte            `json:"args"`
 		Attachments []cacheAttachment `json:"attachments"`
-		HostDigest  string            `json:"host_digest"`
-	}{Rules: "toolsy.operation.input.v2", Args: input.ArgsJSON, Attachments: attachments, HostDigest: hostDigest})
+		HostDigest  []byte            `json:"host_digest"`
+	}{Rules: "toolsy.operation.input.v2", Args: input.ArgsJSON, Attachments: attachments, HostDigest: []byte(hostDigest)})
 	if err != nil {
 		return "", NewInternalError(err)
 	}

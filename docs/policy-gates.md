@@ -5,6 +5,9 @@ Registry authorization uses `Policy.Decide(context.Context, PolicyRequest)` and
 change it when authority semantics change, so binding/checkpoint compatibility
 reflects those changes. A policy runs before validators, handler execution and
 execution-profile replay. Typed argument policy remains after argument binding.
+Each policy receives an isolated copy of the public subject, scope, metadata
+and values. Keep private host state immutable. Registry validators retain
+cancellation, deadline and explicit internal errors through the call boundary.
 Manifest requirement guards still require an enforcing requirements policy.
 
 For an existing host authorization service, `NewAuthorizerPolicy(authorizer)`

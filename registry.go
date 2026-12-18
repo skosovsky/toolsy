@@ -462,7 +462,7 @@ func (r *Registry) runToolWithValidationAndExecute(
 		req := PolicyRequest{
 			Manifest:    cloneManifestForPolicy(manifest),
 			Input:       call.Input.Clone(),
-			CallContext: cloneCallContext(call.CallContext),
+			CallContext: preparedContextSnapshot(call.CallContext),
 			View:        cloneRegistryViewSnapshot(r.opts.view),
 		}
 		if pErr := evaluatePolicy(ctx, r.opts.policy, req); pErr != nil {
@@ -476,9 +476,7 @@ func (r *Registry) runToolWithValidationAndExecute(
 	}
 	if r.opts.validator != nil {
 		if vErr := r.opts.validator.Validate(ctx, call.ToolName, string(call.Input.ArgsJSON)); vErr != nil {
-			summary.Error = NewValidationError(
-				"tool execution failed: security validation failed: " + vErr.Error() + ". Please fix the arguments and try again.",
-			)
+			summary.Error = wrapArgValidatorError(vErr)
 			return
 		}
 	}

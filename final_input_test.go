@@ -56,6 +56,7 @@ const originalUpdate = `{"amount":10}`
 func updateCases() map[string][2]string {
 	return map[string][2]string{
 		"amount":    {originalUpdate, `{"amount":20}`},
+		"null":      {originalUpdate, `{"amount":10,"recipients":null}`},
 		"clear":     {originalUpdate, `{"amount":10,"recipients":[]}`},
 		"pointer":   {originalUpdate, `{"amount":10,"pointer":[]}`},
 		"map":       {originalUpdate, `{"amount":10,"labels":{}}`},
@@ -67,28 +68,12 @@ func updateCases() map[string][2]string {
 }
 
 func TestAuditApproval(t *testing.T) {
-	cases := updateCases()
-	cases["null"] = [2]string{originalUpdate, `{"amount":10,"recipients":null}`}
-	for name, pair := range cases {
+	for name, pair := range updateCases() {
 		for _, computed := range []bool{false, true} {
 			t.Run(fmt.Sprintf("%s/hostDigest=%t", name, computed), func(t *testing.T) {
 				// Arrange.
 				var seen []string
-				tool := finalInputTool(t, &seen)
-				if name == "null" {
-					var err error
-					tool, err = NewProxyTool(
-						"update",
-						"Update",
-						[]byte(`{"type":"object","properties":{"recipients":{"type":["array","null"]}}}`),
-						func(_ context.Context, _ *RunEnv, b []byte, y func(Chunk) error) error {
-							seen = append(seen, string(b))
-							return y(Chunk{Event: EventResult, Data: []byte(`"ok"`), MimeType: MimeTypeJSON})
-						},
-						WithRequiresConfirmation(),
-					)
-					require.NoError(t, err)
-				}
+				tool := updateCaseTool(t, name, &seen)
 				run := approvedUpdate(t, tool, pair, computed)
 				require.Empty(t, seen)
 				// Act.
@@ -178,7 +163,7 @@ func TestFinalInputCache(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			// Arrange.
 			var seen []string
-			tool := finalInputTool(t, &seen)
+			tool := updateCaseTool(t, name, &seen)
 			cache, err := NewResultCache(
 				NewMemoryResultCacheStore(),
 				allowTestCacheReuse,
@@ -535,4 +520,194 @@ func requireExactFinalBytes(t *testing.T, expected string, actual []byte) {
 	if string(actual) != expected {
 		t.Fatalf("final bytes = %q, want %q", actual, expected)
 	}
+}
+
+type promotedInput struct {
+	Recipients []string `json:"recipients"`
+}
+type promotion struct{ promotedInput }
+
+func TestFinalPromotedFields(t *testing.T) {
+	// Arrange.
+	raw := []byte(`{"recipients":["one"]}`)
+	bad := ValidatedArgs[promotion]{Raw: raw, Value: promotion{promotedInput{Recipients: []string{"other"}}}}
+	var observed string
+	tool, err := NewTypedTool(TypedToolSpec[NoSubject, NoScope, promotion, string, string]{
+		Name:         "promoted",
+		ArgValidator: func(v promotion) error { v.Recipients[0] = "validator"; return nil },
+		Policy: func(_ context.Context, r TypedPolicyRequest[NoSubject, NoScope, promotion]) Decision {
+			r.Args.Recipients[0] = "policy"
+			return AllowDecision()
+		},
+		Handler: func(_ context.Context, _ TypedCallContext[NoSubject, NoScope], _ *RunEnv, b ValidatedArgs[promotion]) (ToolResult[string, string], error) {
+			observed = b.Value.Recipients[0]
+			return NewToolResult[string, string]("ok"), nil
+		},
+	})
+	require.NoError(t, err)
+	// Act.
+	mismatch := validateBoundValue(bad)
+	err = tool.Execute(t.Context(), nil, ToolInput{ArgsJSON: raw}, func(Chunk) error { return nil })
+	// Assert.
+	require.Error(t, mismatch)
+	require.NoError(t, err)
+	require.Equal(t, "one", observed)
+}
+
+func TestFinalBoundTime(t *testing.T) {
+	// Arrange.
+	type dated struct {
+		At time.Time `json:"at"`
+	}
+	input := ValidatedArgs[dated]{
+		Raw:   []byte(`{"at":"2026-01-01T00:00:00Z"}`),
+		Value: dated{At: time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)},
+	}
+	// Act.
+	same := validateBoundValue(input)
+	input.Value.At = input.Value.At.Add(24 * time.Hour)
+	different := validateBoundValue(input)
+	// Assert.
+	require.NoError(t, same)
+	require.Error(t, different)
+}
+
+func TestFinalDynamicEmptyObject(t *testing.T) {
+	for _, raw := range []string{`{}`, `{"remove":1}`} {
+		// Arrange.
+		var got map[string]any
+		tool, err := NewDynamicToolFromSpec(DynamicToolSpec{
+			Name:   "map",
+			Schema: MapSchemaProvider{"type": "object"},
+			ValidateArgs: func(_ context.Context, m map[string]any) error {
+				require.NotNil(t, m)
+				if len(m) == 0 {
+					m["default"] = "x"
+				} else {
+					delete(m, "remove")
+				}
+				return nil
+			},
+			Handler: func(_ context.Context, _ *RunEnv, m map[string]any, _ func(Chunk) error) error { got = m; return nil },
+		})
+		require.NoError(t, err)
+		// Act.
+		err = tool.Execute(t.Context(), nil, ToolInput{ArgsJSON: []byte(raw)}, func(Chunk) error { return nil })
+		// Assert.
+		require.NoError(t, err)
+		require.NotNil(t, got)
+		if raw == "{}" {
+			require.Equal(t, "x", got["default"])
+		} else {
+			require.Empty(t, got)
+		}
+	}
+}
+
+func TestFinalBinaryIdentity(t *testing.T) {
+	// Arrange.
+	id := "\xff"
+	cache, err := NewResultCache(
+		NewMemoryResultCacheStore(),
+		allowTestCacheReuse,
+		func(context.Context, PreparedCall) (string, error) { return id, nil },
+		JSONResultCodec[string, string]{},
+		0,
+	)
+	require.NoError(t, err)
+	call := PreparedCall{Manifest: ToolManifest{Name: "pay"}, Input: ToolInput{ArgsJSON: []byte(originalUpdate)}}
+	// Act.
+	initial, err := operationInputDigest(call.Input, id)
+	require.NoError(t, err)
+	first, err := cache.key(t.Context(), call)
+	require.NoError(t, err)
+	id = "\xfe"
+	changed, err := operationInputDigest(call.Input, id)
+	require.NoError(t, err)
+	second, err := cache.key(t.Context(), call)
+	// Assert.
+	require.NoError(t, err)
+	require.NotEqual(t, first, second)
+	require.NotEqual(t, initial, changed)
+}
+
+func TestFinalAttachmentIdentity(t *testing.T) {
+	// Arrange.
+	cache, err := NewResultCache(
+		NewMemoryResultCacheStore(),
+		allowTestCacheReuse,
+		func(context.Context, PreparedCall) (string, error) { return "partition", nil },
+		JSONResultCodec[string, string]{},
+		0,
+	)
+	require.NoError(t, err)
+	call := PreparedCall{
+		Manifest: ToolManifest{Name: "pay"},
+		Input:    ToolInput{ArgsJSON: []byte(originalUpdate), Attachments: []Attachment{{MimeType: "\xff"}}},
+	}
+	// Act.
+	initial, err := operationInputDigest(call.Input, "fixed")
+	require.NoError(t, err)
+	first, err := cache.key(t.Context(), call)
+	require.NoError(t, err)
+	call.Input.Attachments[0].MimeType = "\xfe"
+	changed, err := operationInputDigest(call.Input, "fixed")
+	require.NoError(t, err)
+	second, err := cache.key(t.Context(), call)
+	// Assert.
+	require.NoError(t, err)
+	require.NotEqual(t, initial, changed)
+	require.NotEqual(t, first, second)
+}
+
+func TestFinalUnsafeEmbedding(t *testing.T) {
+	// Arrange.
+	type unsafeDTO struct{ *promotedInput }
+	// Act.
+	_, err := NewExtractor[unsafeDTO](false)
+	// Assert.
+	require.ErrorContains(t, err, "export non-struct embedded fields")
+}
+
+func TestFinalRegistryValidator(t *testing.T) {
+	for _, cause := range []error{context.Canceled, fmt.Errorf("guard: %w", context.DeadlineExceeded), NewInternalError(errors.New("offline"))} {
+		// Arrange.
+		var seen []string
+		guard := &testValidator{validateFn: func(context.Context, string, string) error { return cause }}
+		reg := mustBuildRegistry(t, []Tool{finalInputTool(t, &seen)}, WithValidator(guard))
+		sess, err := NewSession(reg)
+		require.NoError(t, err)
+		// Act.
+		o, err := sess.RunCall(
+			t.Context(),
+			ToolCall{ToolName: "update", Input: ToolInput{ArgsJSON: []byte(originalUpdate)}},
+		)
+		// Assert.
+		require.ErrorIs(t, err, cause)
+		require.Equal(t, OutcomeInfrastructureError, o.Status)
+		require.Empty(t, seen)
+	}
+}
+
+func updateCaseTool(t *testing.T, name string, seen *[]string) Tool {
+	t.Helper()
+	if name != "null" {
+		return finalInputTool(t, seen)
+	}
+	tool, err := NewProxyTool(
+		"update",
+		"Update",
+		[]byte(`{"type":"object","properties":{"recipients":{"type":["array","null"]}}}`),
+		func(_ context.Context, _ *RunEnv, b []byte, y func(Chunk) error) error {
+			*seen = append(*seen, string(b))
+			data, err := json.Marshal(string(b))
+			if err != nil {
+				return err
+			}
+			return y(Chunk{Event: EventResult, Data: data, MimeType: MimeTypeJSON, TypedResult: string(b)})
+		},
+		WithRequiresConfirmation(),
+	)
+	require.NoError(t, err)
+	return tool
 }

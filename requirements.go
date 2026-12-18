@@ -170,11 +170,7 @@ func (c *valueCloner) clone(v reflect.Value) reflect.Value {
 	case reflect.Struct:
 		out := reflect.New(v.Type()).Elem()
 		out.Set(v)
-		for i := range v.NumField() {
-			if v.Type().Field(i).IsExported() {
-				out.Field(i).Set(c.clone(v.Field(i)))
-			}
-		}
+		c.clonePublicFields(out, v)
 		return out
 	case reflect.Invalid,
 		reflect.Bool,
@@ -200,6 +196,19 @@ func (c *valueCloner) clone(v reflect.Value) reflect.Value {
 		return v
 	default:
 		return v
+	}
+}
+
+// An unexported embedded value can still promote exported fields.
+// Descend in place because the embedding field itself is not settable.
+func (c *valueCloner) clonePublicFields(out, v reflect.Value) {
+	for i := range v.NumField() {
+		f := v.Type().Field(i)
+		if f.IsExported() {
+			out.Field(i).Set(c.clone(v.Field(i)))
+		} else if f.Anonymous && f.Type.Kind() == reflect.Struct {
+			c.clonePublicFields(out.Field(i), v.Field(i))
+		}
 	}
 }
 

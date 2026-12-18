@@ -3,6 +3,7 @@ package toolsy
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"maps"
 	"reflect"
 
@@ -28,6 +29,9 @@ func NewExtractor[T any](strict bool) (*Extractor[T], error) {
 
 // NewExtractorWithConfig creates an Extractor for type T using the provided schema configuration.
 func NewExtractorWithConfig[T any](cfg SchemaConfig) (*Extractor[T], error) {
+	if unsafeInputEmbedding(reflect.TypeFor[T](), make(map[reflect.Type]bool)) {
+		return nil, errors.New("toolsy: export non-struct embedded fields in argument types")
+	}
 	schemaMap, resolved, err := generateSchema[T](cfg)
 	if err != nil {
 		return nil, err

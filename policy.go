@@ -250,9 +250,9 @@ func composePolicies(first, second Policy) Policy {
 	return compositePolicy{first: first, second: second}
 }
 
-// Framework-owned request containers are copied; referenced BYOT values remain
-// immutable/synchronized host contracts, not universally deep-copied identities.
+// Each policy receives independent public data. Opaque host resources must
+// remain immutable or synchronized by their owner.
 func clonePolicyRequest(req PolicyRequest) PolicyRequest {
 	return PolicyRequest{Manifest: cloneManifestForPolicy(req.Manifest), Input: req.Input.Clone(),
-		CallContext: cloneCallContext(req.CallContext), View: cloneRegistryViewSnapshot(req.View)}
+		CallContext: preparedContextSnapshot(req.CallContext), View: cloneRegistryViewSnapshot(req.View)}
 }

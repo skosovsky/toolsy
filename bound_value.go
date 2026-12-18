@@ -2,6 +2,7 @@ package toolsy
 
 import (
 	"bytes"
+	"encoding"
 	"encoding/json"
 	"math"
 	"reflect"
@@ -70,12 +71,51 @@ func sameBoundValue(a, b reflect.Value, depth int) bool {
 }
 
 func sameBoundFields(a, b reflect.Value, depth int) bool {
+	// A public field with a custom codec may store its entire public
+	// representation privately (for example time.Time).
+	if hasInputCodec(a.Type()) && a.CanInterface() && !reflect.DeepEqual(a.Interface(), b.Interface()) {
+		return false
+	}
 	for i := range a.NumField() {
-		if a.Type().Field(i).IsExported() && !sameBoundValue(a.Field(i), b.Field(i), depth+1) {
+		f := a.Type().Field(i)
+		if (f.IsExported() || f.Anonymous) && !sameBoundValue(a.Field(i), b.Field(i), depth+1) {
 			return false
 		}
 	}
 	return true
+}
+
+func hasInputCodec(t reflect.Type) bool {
+	ptr := reflect.PointerTo(t)
+	return ptr.Implements(reflect.TypeFor[json.Unmarshaler]()) ||
+		ptr.Implements(reflect.TypeFor[encoding.TextUnmarshaler]()) ||
+		ptr.Implements(reflect.TypeFor[json.Marshaler]()) ||
+		ptr.Implements(reflect.TypeFor[encoding.TextMarshaler]())
+}
+
+// Reflection cannot replace an unexported embedded pointer with its clone.
+// Reject that DTO shape before validation can mutate its promoted fields.
+func unsafeInputEmbedding(t reflect.Type, seen map[reflect.Type]bool) bool {
+	if seen[t] {
+		return false
+	}
+	seen[t] = true
+	if t.Kind() == reflect.Pointer || t.Kind() == reflect.Map || t.Kind() == reflect.Array ||
+		t.Kind() == reflect.Slice {
+		return unsafeInputEmbedding(t.Elem(), seen)
+	}
+	if t.Kind() != reflect.Struct {
+		return false
+	}
+	for f := range t.Fields() {
+		if !f.IsExported() && f.Anonymous && f.Type.Kind() != reflect.Struct {
+			return true
+		}
+		if (f.IsExported() || f.Anonymous) && unsafeInputEmbedding(f.Type, seen) {
+			return true
+		}
+	}
+	return false
 }
 
 func sameBoundMap(a, b reflect.Value, depth int) bool {

@@ -211,16 +211,16 @@ func (c *ResultCache) key(ctx context.Context, call PreparedCall) (string, error
 	}
 	attachments := make([]cacheAttachment, len(call.Input.Attachments))
 	for i, attachment := range call.Input.Attachments {
-		attachments[i] = cacheAttachment{MIME: attachment.MimeType, Data: attachment.Data}
+		attachments[i] = cacheAttachment{MIME: []byte(attachment.MimeType), Data: attachment.Data}
 	}
 	keyData, err := json.Marshal(struct {
-		Partition   string               `json:"partition"`
+		Partition   []byte               `json:"partition"`
 		Manifest    string               `json:"manifest"`
 		Rules       string               `json:"rules"`
 		Args        []byte               `json:"args"`
 		Attachments []cacheAttachment    `json:"attachments"`
 		View        RegistryViewSnapshot `json:"view"`
-	}{partition, hex.EncodeToString(manifestHash.Sum(nil)), "toolsy.cache.input.v2", call.Input.ArgsJSON, attachments, call.View})
+	}{[]byte(partition), hex.EncodeToString(manifestHash.Sum(nil)), "toolsy.cache.input.v2", call.Input.ArgsJSON, attachments, call.View})
 	if err != nil {
 		return "", NewInternalError(err)
 	}
@@ -229,7 +229,7 @@ func (c *ResultCache) key(ctx context.Context, call PreparedCall) (string, error
 }
 
 type cacheAttachment struct {
-	MIME string `json:"mime"`
+	MIME []byte `json:"mime"`
 	Data []byte `json:"data"`
 }
 
