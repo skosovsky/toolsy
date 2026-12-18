@@ -214,10 +214,10 @@ func TestReflectSelectedDependenciesAndConflicts(t *testing.T) {
 			if err == nil || len(tools) != 0 {
 				t.Fatalf("conflict: tools=%d err=%v", len(tools), err)
 			}
-		} else {
-			if err != nil || len(tools) != 1 {
-				t.Fatalf("dependency: tools=%d err=%v", len(tools), err)
-			}
+			continue
+		}
+		if err != nil || len(tools) != 1 {
+			t.Fatalf("dependency: tools=%d err=%v", len(tools), err)
 		}
 	}
 }

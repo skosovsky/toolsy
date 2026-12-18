@@ -1,4 +1,4 @@
-#!/bin/bash
+#!/usr/bin/env bash
 # Isolated, exact-source releases. No caller files or refs are changed.
 set -euo pipefail
 export GOWORK=off GIT_ALLOW_PROTOCOL=https:file GIT_NO_REPLACE_OBJECTS=1

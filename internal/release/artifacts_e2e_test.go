@@ -151,6 +151,7 @@ func TestE2ECurrentModuleArtifacts(t *testing.T) {
 	}
 	// Act / Assert: resolve and compile every discovered module without replacements.
 	consume(t, version, env, paths)
+	t.Run("core-only", func(t *testing.T) { consumeCore(t, version, env) })
 }
 
 func sourceCandidate(t *testing.T, root string) string {
