@@ -551,9 +551,23 @@ func logInterrupted(err error) bool {
 	return toolsy.IsContextInterrupt(err) || errors.Is(err, exectool.ErrTimeout)
 }
 
+// Preserve independent transport causes for [errors.Is] without exposing a
+// transport cancellation as an execution interruption through Unwrap.
+type interruptedStreamError struct{ cause error }
+
+func (e *interruptedStreamError) Error() string { return e.cause.Error() }
+
+func (e *interruptedStreamError) Is(target error) bool {
+	return !logInterrupted(target) && errors.Is(e.cause, target)
+}
+
 func collectionFailure(err error) error {
 	if logInterrupted(err) {
-		return fmt.Errorf("%w: log collection interrupted: %v", exectool.ErrSandboxFailure, err.Error())
+		return fmt.Errorf(
+			"%w: log collection interrupted: %w",
+			exectool.ErrSandboxFailure,
+			&interruptedStreamError{cause: err},
+		)
 	}
 	return fmt.Errorf("%w: log collection: %w", exectool.ErrSandboxFailure, err)
 }

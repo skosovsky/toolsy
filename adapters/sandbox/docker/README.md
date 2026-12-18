@@ -89,7 +89,9 @@ ContainerLogs transfers an owned stream only on success. A transport error
 delivered with the last byte of a complete frame still fails the run.
 An interrupted log transport with an active caller is an infrastructure
 failure, including when a read times out. This does not authorize a retry.
-When the final read and output cap both fail, both diagnostics are retained.
+When the final read and output cap both fail, errors.Is still matches the
+limit and independent transport causes, including those joined with a
+transport cancellation. The transport interruption itself stays internal.
 
 WithClient accepts the exported focused Client interface. It contains only daemon
 capability discovery and owned container lifecycle/log methods; the Moby SDK client

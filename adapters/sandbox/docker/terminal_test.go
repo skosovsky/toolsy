@@ -407,18 +407,27 @@ func TestTransportInterruptIsNotExecutionTimeout(t *testing.T) {
 
 func TestOverflowAlsoRetainsFinalReadError(t *testing.T) {
 	fault := errors.New("lost transport")
-	for _, cause := range []error{fault, errors.Join(fault, io.EOF), errors.Join(io.EOF, fault)} {
-		body := &failedCloseBody{Reader: &finalRead{data: muxLogs("xx", ""), err: cause}}
-		policy := DefaultPolicy()
-		policy.OutputBytes = 1
-		sb, err := New(WithClient(&failedCloseClient{body: body}), WithPolicy(policy))
-		require.NoError(t, err)
+	for _, cause := range []error{
+		fault, errors.Join(fault, io.EOF), errors.Join(io.EOF, fault),
+		errors.Join(context.DeadlineExceeded, io.EOF, fault),
+		errors.Join(fault, io.EOF, context.Canceled),
+		errors.Join(fault, exectool.ErrTimeout),
+	} {
+		for _, frame := range [][]byte{muxLogs("xx", ""), muxLogs("", "xx")} {
+			body := &failedCloseBody{Reader: &finalRead{data: frame, err: cause}}
+			policy := DefaultPolicy()
+			policy.OutputBytes = 1
+			sb, err := New(WithClient(&failedCloseClient{body: body}), WithPolicy(policy))
+			require.NoError(t, err)
 
-		result, err := sb.Run(t.Context(), exectool.RunRequest{Language: "bash"})
+			result, err := sb.Run(t.Context(), exectool.RunRequest{Language: "bash"})
 
-		require.ErrorIs(t, err, fault)
-		require.ErrorIs(t, err, textprocessor.ErrReadLimitExceeded)
-		require.Empty(t, result.Stdout)
+			require.ErrorIs(t, err, fault)
+			require.ErrorIs(t, err, textprocessor.ErrReadLimitExceeded)
+			require.False(t, logInterrupted(err))
+			require.Empty(t, result.Stdout)
+			require.Empty(t, result.Stderr)
+		}
 	}
 }
 
