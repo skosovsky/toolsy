@@ -91,7 +91,8 @@ func validRoundStrings(v reflect.Value, depth int) bool {
 		return v.IsNil() || validRoundStrings(v.Elem(), depth+1)
 	case reflect.Struct:
 		for field, value := range v.Fields() {
-			if field.IsExported() && !validRoundStrings(value, depth+1) {
+			// encoding/json promotes fields of unexported embedded structs too.
+			if (field.IsExported() || field.Anonymous) && !validRoundStrings(value, depth+1) {
 				return false
 			}
 		}

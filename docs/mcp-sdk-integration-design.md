@@ -174,7 +174,9 @@ a malformed empty tag from the ordinary untagged variant. Do not infer support
 for a task extension from any other field.
 
 During an imported tools/call the SDK's implicit tools/list refresh on
-CodeHeaderMismatch is stopped before it can retry the call. The host gets
+CodeHeaderMismatch cannot trigger another send. Even if a concurrent host
+list populated the SDK cache and bypassed list middleware, the guard blocks
+the second send and preserves the original code and data. The host gets
 the original protocol error and owns explicit rediscovery and reconciliation.
 Direct host SDK requests outside an import attempt are unaffected. Start a
 new result-cache partition at upgrade to exclude pre-validation entries.

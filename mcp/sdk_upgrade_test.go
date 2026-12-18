@@ -197,15 +197,21 @@ func roundRecord(t *testing.T, scenario, token string) []byte {
 }
 
 func TestRejectInvalidRoundString(t *testing.T) {
+	type inner struct{ Value any }
+	type outer struct{ inner }
+	type pointer struct{ *inner }
 	bad := "x\xff"
+	nested := inner{Value: sdk.ToolAnnotations{Title: bad}}
 	cycle := map[string]any{}
 	cycle["self"] = cycle
 	for name, r := range map[string]Round{
-		"cycle":  {InputResponses: sdk.InputResponseMap{"q": &sdk.ElicitResult{Action: "accept", Content: cycle}}},
-		"state":  {RequestState: bad},
-		"key":    {InputResponses: sdk.InputResponseMap{bad: &sdk.ElicitResult{Action: "accept"}}},
-		"answer": {InputResponses: sdk.InputResponseMap{"q": &sdk.ElicitResult{Action: "accept", Content: map[string]any{"s": bad}}}},
-		"text":   {InputResponses: sdk.InputResponseMap{"q": &sdk.ElicitResult{Action: "accept", Content: map[string]any{"nested": &sdk.TextContent{Text: bad}}}}},
+		"promoted": {InputResponses: sdk.InputResponseMap{"q": &sdk.ElicitResult{Action: "accept", Content: map[string]any{"x": outer{nested}}}}},
+		"pointer":  {InputResponses: sdk.InputResponseMap{"q": &sdk.ElicitResult{Action: "accept", Content: map[string]any{"x": pointer{&nested}}}}},
+		"cycle":    {InputResponses: sdk.InputResponseMap{"q": &sdk.ElicitResult{Action: "accept", Content: cycle}}},
+		"state":    {RequestState: bad},
+		"key":      {InputResponses: sdk.InputResponseMap{bad: &sdk.ElicitResult{Action: "accept"}}},
+		"answer":   {InputResponses: sdk.InputResponseMap{"q": &sdk.ElicitResult{Action: "accept", Content: map[string]any{"s": bad}}}},
+		"text":     {InputResponses: sdk.InputResponseMap{"q": &sdk.ElicitResult{Action: "accept", Content: map[string]any{"nested": &sdk.TextContent{Text: bad}}}}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			importer, peer := auditPeer(

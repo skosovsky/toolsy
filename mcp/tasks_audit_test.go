@@ -603,3 +603,32 @@ func TestAuditEmptyRoundResourceTTL(t *testing.T) {
 		}
 	}
 }
+
+func TestAuditConcurrentCatalogRetry(t *testing.T) {
+	// A concurrent list may have filled the SDK TTL cache after invalidation.
+	// In that case the SDK can request another send without any tools/list
+	// through the middleware. Model exactly those two entries.
+	ctx := singleAttempt(t.Context(), toolCallMethod)
+	wire := &jsonrpc.Error{
+		Code:    sdk.CodeHeaderMismatch,
+		Message: "private-failure",
+		Data:    json.RawMessage(`{"reason":"mismatch"}`),
+	}
+	original := fmt.Errorf("host: %w", wire)
+	calls := 0
+	next := func(context.Context, string, sdk.Request) (sdk.Result, error) {
+		calls++
+		return nil, original
+	}
+
+	_, first := sendOnce(ctx, toolCallMethod, nil, next)
+	_, retry := sendOnce(ctx, toolCallMethod, nil, next)
+
+	require.ErrorIs(t, first, original)
+	require.Equal(t, 1, calls)
+	require.ErrorIs(t, retry, original)
+	var cause *jsonrpc.Error
+	require.ErrorAs(t, retry, &cause)
+	require.Same(t, wire, cause)
+	require.NotContains(t, retry.Error(), "private-failure")
+}

@@ -16,8 +16,9 @@ type attemptKey struct{}
 // The SDK may refresh the descriptor and retry on a header mismatch. The
 // importer cannot authorize a new send against a different descriptor.
 type importAttempt struct {
-	method string
-	sent   atomic.Bool
+	method  string
+	sent    atomic.Bool
+	failure atomic.Pointer[BridgeError]
 }
 
 func singleAttempt(ctx context.Context, method string) context.Context {
@@ -41,10 +42,17 @@ func sendOnce(ctx context.Context, method string, req sdk.Request, next sdk.Meth
 		return next(ctx, method, req)
 	}
 	if a.sent.Swap(true) {
+		// A concurrent host tools/list can refill the SDK cache between
+		// invalidation and refresh. A cache hit skips list middleware and
+		// reaches this guard. Keep the original rejection for reconciliation.
+		if failure := a.failure.Load(); failure != nil {
+			return nil, failure
+		}
 		return nil, &BridgeError{Kind: "repeated SDK send", Cause: ErrUnsupported}
 	}
 	result, err := next(ctx, method, req)
 	if err != nil {
+		a.failure.Store(&BridgeError{Kind: "original SDK failure", Cause: err})
 		return nil, err
 	}
 	session, ok := req.GetSession().(*sdk.ClientSession)
