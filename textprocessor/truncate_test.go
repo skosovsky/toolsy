@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"math"
 	"os"
 	"runtime"
 	"strings"
@@ -221,4 +222,17 @@ func (infiniteReader) Read(p []byte) (int, error) {
 		p[i] = 'z'
 	}
 	return len(p), nil
+}
+
+func TestMaximumByteLimit(t *testing.T) {
+	// Arrange.
+	const input = "valid"
+	// Act.
+	data, err := textprocessor.ReadLimitedBytes(t.Context(), strings.NewReader(input), math.MaxInt)
+	displayed, displayErr := textprocessor.ReadAndTruncate(t.Context(), strings.NewReader(input), math.MaxInt, "...")
+	// Assert.
+	require.NoError(t, err)
+	require.NoError(t, displayErr)
+	require.Equal(t, input, string(data))
+	require.Equal(t, input, displayed)
 }

@@ -422,3 +422,71 @@ func TestStepStreamDoesNotReuseHTTP1(t *testing.T) {
 		})
 	}
 }
+
+func TestExactStreamBudgetAtEOF(t *testing.T) {
+	for _, mode := range []string{"reconnect", "no-reconnect", "terminal"} {
+		t.Run(mode, func(t *testing.T) {
+			// Arrange. Serve a known Content-Length so the final read also returns EOF.
+			frame := ":hello\n\n"
+			if mode == "terminal" {
+				frame = stepFrame("done", "completed", true)
+			}
+			var requests atomic.Int32
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if requests.Add(1) > 1 {
+					<-r.Context().Done()
+					return
+				}
+				w.Header().Set("Content-Length", strconv.Itoa(len(frame)))
+				_, _ = w.Write([]byte(frame))
+			}))
+			defer server.Close()
+			policy := testPolicy()
+			if mode != "no-reconnect" {
+				policy.MaxReconnects = 1
+			}
+			client := mustClient(
+				t,
+				server.URL,
+				WithAllowPrivateIPs(true),
+				WithMaxSSEStreamBytes(len(frame)),
+				WithStreamPolicy(policy),
+			)
+			// Act.
+			var results []error
+			for _, err := range client.StreamSteps(t.Context(), "t", "") {
+				results = append(results, err)
+			}
+			// Assert.
+			require.EqualValues(t, 1, requests.Load())
+			require.Len(t, results, 1)
+			if mode == "terminal" {
+				require.NoError(t, results[0])
+				return
+			}
+			var remote *RemoteOutcomeError
+			require.ErrorAs(t, results[0], &remote)
+			require.Equal(t, "t", remote.TaskID)
+			if mode == "no-reconnect" {
+				require.Equal(t, OutcomeIncomplete, remote.Outcome)
+				return
+			}
+			require.ErrorIs(t, remote, textprocessor.ErrReadLimitExceeded)
+			require.Equal(t, len(frame), textprocessor.ReadLimitMaxBytes(remote))
+		})
+	}
+}
+
+func TestMaximumCreateTaskLimit(t *testing.T) {
+	// Arrange.
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte(`{"task_id":"t","artifacts":[]}`))
+	}))
+	defer server.Close()
+	client := mustClient(t, server.URL, WithAllowPrivateIPs(true), WithMaxResponseBody(math.MaxInt))
+	// Act.
+	task, err := client.CreateTask(t.Context(), []byte("{}"), "")
+	// Assert.
+	require.NoError(t, err)
+	require.Equal(t, "t", task.TaskID)
+}

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"regexp"
 	"strings"
 	"unicode/utf8"
@@ -77,7 +78,7 @@ func ReadAndTruncate(ctx context.Context, r io.Reader, maxBytes int, suffix stri
 		return "", err
 	}
 	text, err := ReadAndTruncateValidUTF8(
-		ReaderWithContext(ctx, io.LimitReader(r, int64(maxBytes)+1)),
+		ReaderWithContext(ctx, r),
 		maxBytes,
 		suffix,
 	)
@@ -90,6 +91,11 @@ func ReadAndTruncate(ctx context.Context, r io.Reader, maxBytes int, suffix stri
 	return text, nil
 }
 
+// Saturate before adding the overflow probe byte at the largest int64.
+func probeLimit(maxBytes int) int64 {
+	return min(int64(maxBytes), int64(math.MaxInt64-1)) + 1
+}
+
 // ReadLimitedBytes reads at most maxBytes from r (fail-closed).
 // If more data is available, returns nil, ErrReadLimitExceeded.
 // When maxBytes <= 0, any non-empty input is treated as exceeding the limit.
@@ -97,7 +103,7 @@ func ReadLimitedBytes(ctx context.Context, r io.Reader, maxBytes int) ([]byte, e
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	limited := io.LimitReader(r, int64(maxBytes)+1)
+	limited := io.LimitReader(r, probeLimit(maxBytes))
 	data, err := io.ReadAll(ReaderWithContext(ctx, limited))
 	if err != nil {
 		return nil, err
@@ -172,7 +178,7 @@ func ReadAndTruncateValidUTF8(r io.Reader, maxBytes int, suffix string) (string,
 	if maxBytes <= 0 {
 		return "", errors.New("maxBytes must be positive")
 	}
-	limited := io.LimitReader(r, int64(maxBytes)+1)
+	limited := io.LimitReader(r, probeLimit(maxBytes))
 	data, err := io.ReadAll(limited)
 	if err != nil {
 		return "", err

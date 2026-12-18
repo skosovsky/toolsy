@@ -313,25 +313,14 @@ func (c *Client) StreamSteps(ctx context.Context, taskID, authHeader string) ite
 			if state.stopped || done {
 				return
 			}
-			if streamCtx.Err() != nil {
-				yield(zero, streamCtx.Err())
-				return
-			}
-			if err != nil {
-				yield(zero, remoteReadError(taskID, err))
-				return
-			}
-			if attempt >= c.opts.streamPolicy.MaxReconnects {
-				yield(
-					zero,
-					&RemoteOutcomeError{
-						Phase:   PhaseObserve,
-						Outcome: OutcomeIncomplete,
-						TaskID:  taskID,
-						Step:    nil,
-						Cause:   nil,
-					},
-				)
+			if stop := reconnectError(
+				streamCtx,
+				taskID,
+				err,
+				attempt >= c.opts.streamPolicy.MaxReconnects,
+				budget,
+			); stop != nil {
+				yield(zero, stop)
 				return
 			}
 			timer := time.NewTimer(c.opts.streamPolicy.Backoff)
@@ -345,6 +334,29 @@ func (c *Client) StreamSteps(ctx context.Context, taskID, authHeader string) ite
 			timer.Stop()
 		}
 	}
+}
+
+func reconnectError(ctx context.Context, taskID string, err error, exhausted bool, budget streamBudget) error {
+	if ctx.Err() != nil {
+		return ctx.Err()
+	}
+	if err != nil {
+		return remoteReadError(taskID, err)
+	}
+	if exhausted {
+		return &RemoteOutcomeError{
+			Phase:   PhaseObserve,
+			Outcome: OutcomeIncomplete,
+			TaskID:  taskID,
+			Step:    nil,
+			Cause:   nil,
+		}
+	}
+	// A final read may return (n, io.EOF) at the exact cap.
+	if budget.remaining == 0 {
+		return remoteReadError(taskID, textprocessor.NewReadLimitError("SSE stream", budget.limit, nil))
+	}
+	return nil
 }
 
 func remoteReadError(taskID string, err error) error {
