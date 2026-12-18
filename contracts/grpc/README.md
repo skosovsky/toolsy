@@ -55,3 +55,8 @@ options during capture. The connection remains borrowed; discovery cancels its o
 stream on return and never closes the connection. Host deadlines, authentication,
 server trust and authorization remain required. Local fixtures prove these supported
 paths, not arbitrary remote-server conformance or live distributed behavior.
+
+For a field named large_count of type int64, send
+`{"largeCount":"9007199254740993"}`. A JSON number in that position fails
+input validation before the call. Preserve the decimal string on output.
+After cancellation the host can reuse its connection for fresh discovery.

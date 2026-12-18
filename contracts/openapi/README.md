@@ -19,3 +19,11 @@ discovery and all operations share that pool. Stop new calls before disposal;
 active calls remain unaffected. Ordinary `ParseURL` retains bounded 90-second
 idle expiry. TLSConfig is cloned; referenced roots, certificates and callback
 state must remain immutable.
+
+The specification read limit is 8 MiB. The default result limit is 512 KiB.
+The 3.0.x Reference Object has no sibling override semantics. This adapter
+rejects siblings on component references before loading, including descriptions,
+to prevent silently discarded or merged constraints. Use a separate schema
+with explicit allOf for composition. Non-JSON documents (including YAML),
+3.1 and 3.2.1 documents, external references and cyclic schema projections
+fail with UnsupportedError and no catalog. See [the dialect decision](dialect.md).

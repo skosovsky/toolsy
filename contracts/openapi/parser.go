@@ -234,14 +234,15 @@ func validateSelectedMethods(methods []string) error {
 func loadOpenAPIDocument(ctx context.Context, data []byte) (*openapi3.T, map[string]any, error) {
 	decoded, err := jsonschemax.Decode(data)
 	if err != nil {
-		return nil, nil, fmt.Errorf("openapi: JSON spec: %w", err)
+		return nil, nil, fmt.Errorf("%w: %w", unsupported("JSON spec"), err)
 	}
 	source, ok := decoded.(map[string]any)
 	if !ok {
 		return nil, nil, unsupported("document must be an object")
 	}
 	version, _ := source["openapi"].(string)
-	if !strings.HasPrefix(version, "3.0.") {
+	patch, ok := strings.CutPrefix(version, "3.0.")
+	if !ok || patch == "" || strings.Trim(patch, "0123456789") != "" {
 		return nil, nil, unsupported("only JSON OpenAPI 3.0.x is supported")
 	}
 	if referenceErr := checkReferences(source); referenceErr != nil {
@@ -250,11 +251,14 @@ func loadOpenAPIDocument(ctx context.Context, data []byte) (*openapi3.T, map[str
 	loader := openapi3.NewLoader()
 	doc, err := loader.LoadFromData(data)
 	if err != nil {
-		return nil, nil, fmt.Errorf("openapi: parse spec: %w", err)
+		return nil, nil, fmt.Errorf("%w: %w", unsupported("parse spec"), err)
 	}
 
 	if err := doc.Validate(ctx); err != nil {
-		return nil, nil, fmt.Errorf("openapi: invalid contract: %w", err)
+		if ctx.Err() != nil {
+			return nil, nil, ctx.Err()
+		}
+		return nil, nil, fmt.Errorf("%w: %w", unsupported("invalid contract"), err)
 	}
 	return doc, source, nil
 }

@@ -48,3 +48,7 @@ The public limitation fixtures in `isolation_contract_test.go` exercise hardlink
 aliasing, existing inode updates and mutation between read ranges on a disposable
 local tree. They demonstrate the documented boundary; they do not certify mount
 isolation, filesystem crash recovery or behavior on every operating system.
+
+For read-only use, omit writes at construction and inspect has_more on each
+successful range. A rejected path or an oversized encoded result is an error,
+even when the corresponding file exists.

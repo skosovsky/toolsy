@@ -3,7 +3,7 @@ module github.com/skosovsky/toolsy/toolkits/document
 go 1.27.5
 
 require (
-	github.com/ledongthuc/pdf v0.0.0-20260907135840-6c8c28e0e8a0
+	github.com/ledongthuc/pdf v0.0.0-20261209143936-5d80f2d4399e
 	github.com/skosovsky/toolsy v0.0.0
 	github.com/skosovsky/toolsy/toolkits/httptool v0.0.0
 	github.com/stretchr/testify v1.12.1

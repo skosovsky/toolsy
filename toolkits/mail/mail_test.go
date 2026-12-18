@@ -234,11 +234,26 @@ func TestMailRead_PlainTextWithAngleBrackets_NotConverted(t *testing.T) {
 }
 
 func TestAsTools_ReadOnlyTrue_OnlyReadTools(t *testing.T) {
+	// Arrange.
 	sender := &mockSender{}
 	reader := &mockReader{}
+	// Act.
 	tools, err := AsTools(sender, reader, WithReadOnly(true))
 	require.NoError(t, err)
 	require.Len(t, tools, 2)
+	for i, input := range []string{`{"query":"test","limit":1}`, `{"message_id":"local"}`} {
+		require.NoError(
+			t,
+			tools[i].Execute(
+				t.Context(),
+				toolsy.NewRunEnv(nil),
+				toolsy.ToolInput{ArgsJSON: []byte(input)},
+				func(toolsy.Chunk) error { return nil },
+			),
+		)
+	}
+	// Assert.
+	require.Zero(t, sender.calls)
 	require.Equal(t, "mail_search_inbox", tools[0].Manifest().Name)
 	require.Equal(t, "mail_read_message", tools[1].Manifest().Name)
 	require.True(t, tools[0].Manifest().ReadOnly)

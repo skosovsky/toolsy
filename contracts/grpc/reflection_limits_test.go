@@ -2,12 +2,19 @@ package grpc
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"io"
 	"net"
 	"sync/atomic"
 	"testing"
 
+	"google.golang.org/protobuf/types/dynamicpb"
+
+	"github.com/skosovsky/toolsy"
+	"github.com/skosovsky/toolsy/internal/jsonschemax"
+
+	"google.golang.org/genproto/googleapis/api/annotations"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/credentials/insecure"
@@ -22,6 +29,7 @@ import (
 type discoveryFixture struct {
 	reflectionpb.UnimplementedServerReflectionServer
 
+	calls     atomic.Int32
 	names     []string
 	blobs     [][]byte
 	excluded  atomic.Int32
@@ -92,14 +100,32 @@ func newDiscoveryFixture(t *testing.T, names []string) (*discoveryFixture, *grpc
 	}
 	scripted := &discoveryFixture{
 		UnimplementedServerReflectionServer: reflectionpb.UnimplementedServerReflectionServer{},
-		names:                               names,
-		blobs:                               [][]byte{raw},
-		excluded:                            atomic.Int32{},
-		requested:                           atomic.Int32{},
+		names:                               names, calls: atomic.Int32{},
+		blobs:     [][]byte{raw},
+		excluded:  atomic.Int32{},
+		requested: atomic.Int32{},
 	}
 	listener := bufconn.Listen(testBufconnSize)
 	server := grpc.NewServer()
 	reflectionpb.RegisterServerReflectionServer(server, scripted)
+	record := fixture(t, false, false).Messages().Get(0)
+	server.RegisterService(&grpc.ServiceDesc{
+		ServiceName: "fixture.Service",
+		HandlerType: (*any)(nil),
+		Methods: []grpc.MethodDesc{
+			{
+				MethodName: "Call",
+				Handler: func(_ any, _ context.Context, decode func(any) error, _ grpc.UnaryServerInterceptor) (any, error) {
+					scripted.calls.Add(1)
+					msg := dynamicpb.NewMessage(record)
+					if e := decode(msg); e != nil {
+						return nil, e
+					}
+					return msg, nil
+				},
+			},
+		},
+	}, nil)
 	go func() { _ = server.Serve(listener) }()
 	t.Cleanup(server.Stop)
 	conn, err := grpc.NewClient(
@@ -276,5 +302,107 @@ func assertDiscoveryLimitResult(t *testing.T, kind string, exact bool, server *d
 	}
 	if kind == "services" && server.requested.Load() != 0 {
 		t.Fatal("fetched descriptors after service cap")
+	}
+}
+
+func TestReflectExactInteger(t *testing.T) {
+	// Arrange. Cancel discovery, then borrow the same connection for a new call.
+	server, cc := newDiscoveryFixture(t, []string{"fixture.Service"})
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	if failed, e := Reflect(ctx, cc, Options{}); e == nil || len(failed) != 0 {
+		t.Fatal("canceled discovery succeeded")
+	}
+	tools, err := Reflect(t.Context(), cc, Options{})
+	if err != nil || len(tools) != 1 {
+		t.Fatalf("discovery: %v", err)
+	}
+	var result []byte
+	invoke := func(input string) error {
+		return tools[0].Execute(
+			t.Context(),
+			toolsy.NewRunEnv(nil),
+			toolsy.ToolInput{ArgsJSON: []byte(input)},
+			func(c toolsy.Chunk) error { result = append(result, c.Data...); return nil },
+		)
+	}
+	// Act and assert. Only the string can reach the service.
+	if err = invoke(`{"largeCount":9007199254740993}`); err == nil || server.calls.Load() != 0 || len(result) != 0 {
+		t.Fatal("number accepted")
+	}
+	const input = `{"largeCount":"9007199254740993"}`
+	if err = invoke(input); err != nil {
+		t.Fatal(err)
+	}
+	var record map[string]string
+	if err = json.Unmarshal(
+		result,
+		&record,
+	); err != nil || record["largeCount"] != "9007199254740993" ||
+		server.calls.Load() != 1 {
+		t.Fatalf("reply: %s %v", result, err)
+	}
+	schema, err := jsonschemax.Compile(tools[0].Manifest().OutputSchema)
+	if err != nil {
+		t.Fatal(err)
+	}
+	value, err := jsonschemax.Decode(result)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = schema.Validate(value); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestReflectStreamingRefusal(t *testing.T) {
+	// Arrange.
+	server, cc := newDiscoveryFixture(t, []string{"fixture.Service"})
+	raw, err := proto.Marshal(protodesc.ToFileDescriptorProto(fixture(t, false, true)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	server.blobs = [][]byte{raw}
+	// Act.
+	tools, err := Reflect(t.Context(), cc, Options{})
+	// Assert.
+	if _, ok := errors.AsType[*UnsupportedError](err); !ok || len(tools) != 0 || server.calls.Load() != 0 {
+		t.Fatalf("tools=%d err=%v", len(tools), err)
+	}
+}
+
+// TestReflectMethodOptions verifies that a Google HTTP binding in reflection
+// metadata neither changes the RPC transport nor overrides ProtoJSON.
+func TestReflectMethodOptions(t *testing.T) {
+	// Arrange.
+	server, cc := newDiscoveryFixture(t, []string{"fixture.Service"})
+	file := protodesc.ToFileDescriptorProto(fixture(t, false, false))
+	options := new(descriptorpb.MethodOptions)
+	proto.SetExtension(
+		options,
+		annotations.E_Http,
+		&annotations.HttpRule{Pattern: &annotations.HttpRule_Post{Post: "/v1/records"}, Body: "*"},
+	)
+	file.Service[0].Method[0].Options = options
+	raw, err := proto.Marshal(file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	server.blobs = [][]byte{raw}
+	// Act.
+	tools, err := Reflect(t.Context(), cc, Options{})
+	if err != nil || len(tools) != 1 {
+		t.Fatalf("reflect: %v", err)
+	}
+	var reply []byte
+	err = tools[0].Execute(
+		t.Context(),
+		toolsy.NewRunEnv(nil),
+		toolsy.ToolInput{ArgsJSON: []byte(`{"largeCount":"7"}`)},
+		func(chunk toolsy.Chunk) error { reply = append(reply, chunk.Data...); return nil },
+	)
+	// Assert.
+	if err != nil || server.calls.Load() != 1 || string(reply) != `{"largeCount":"7"}` {
+		t.Fatalf("rpc: %s %v", reply, err)
 	}
 }

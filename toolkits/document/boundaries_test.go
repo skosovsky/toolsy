@@ -253,3 +253,80 @@ func TestExplicitPDFOptInEnforcesPageTextBudget(t *testing.T) {
 	require.Contains(t, err.Error(), "page text byte")
 	require.Empty(t, wire)
 }
+
+func TestPDFSourceClosure(t *testing.T) {
+	// Arrange.
+	path := filepath.Join(t.TempDir(), "sample.pdf")
+	writeFixturePDF(t, path, "fixture", true)
+	twoPages, err := os.ReadFile(path)
+	require.NoError(t, err)
+	writeMinimalPDFWithText(t, path, "fixture")
+	raw, err := os.ReadFile(path)
+	require.NoError(t, err)
+	for _, tc := range []struct {
+		name    string
+		source  []byte
+		enabled bool
+		limits  Limits
+		cause   string
+	}{
+		{"disabled", raw, false, Limits{}, ""},
+		{"damaged", []byte("%PDF-1.4\nbroken"), true, Limits{}, ""},
+		{"pages", twoPages, true, Limits{MaxItems: 1}, "page count"},
+		{"bytes", raw, true, Limits{SourceBytes: len(raw) - 1}, ""},
+		{"valid", raw, true, Limits{MaxItems: 1}, ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			closed := false
+			tool, e := AsTool(WithLocalSource(func(context.Context, string) (io.ReadCloser, error) {
+				return &trackedReader{Reader: bytes.NewReader(tc.source), closed: &closed}, nil
+			}), WithInProcessPDF(tc.enabled), WithLimits(tc.limits))
+			require.NoError(t, e)
+			// Act.
+			wire, e := executeReference(t, tool, "sample.pdf")
+			// Assert.
+			require.True(t, closed)
+			if tc.name != "valid" {
+				require.Error(t, e)
+				require.Empty(t, wire)
+				if tc.cause != "" {
+					require.ErrorContains(t, e, tc.cause)
+				}
+				return
+			}
+			require.NoError(t, e)
+			var result ExtractWireResult
+			require.NoError(t, json.Unmarshal(wire, &result))
+			require.Equal(t, "sample.pdf", result.Source)
+			require.Contains(t, result.Text, "fixture")
+		})
+	}
+}
+
+func TestPDFSourceCanceled(t *testing.T) {
+	// Arrange. Revoke exactly when the host hands its open reader to the toolkit.
+	path := filepath.Join(t.TempDir(), "sample.pdf")
+	writeMinimalPDFWithText(t, path, "fixture")
+	raw, err := os.ReadFile(path)
+	require.NoError(t, err)
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	closed := false
+	tool, err := AsTool(WithInProcessPDF(true), WithLocalSource(func(context.Context, string) (io.ReadCloser, error) {
+		cancel()
+		return &trackedReader{Reader: bytes.NewReader(raw), closed: &closed}, nil
+	}))
+	require.NoError(t, err)
+	delivered := false
+	// Act.
+	err = tool.Execute(
+		ctx,
+		toolsy.NewRunEnv(nil),
+		toolsy.ToolInput{ArgsJSON: []byte(`{"file_path":"sample.pdf"}`)},
+		func(toolsy.Chunk) error { delivered = true; return nil },
+	)
+	// Assert.
+	require.ErrorIs(t, err, context.Canceled)
+	require.True(t, closed)
+	require.False(t, delivered)
+}

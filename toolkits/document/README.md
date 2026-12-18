@@ -43,3 +43,8 @@ Nil options reject construction. Host ports and callbacks are borrowed; the host
 owns their lifetime and synchronization. See the [shared constructor and ownership
 contract](../README.md#constructor-configuration-and-ownership) for option snapshots
 and the distinction between configuration containers and mutable host ports.
+
+For a local PDF, pass file_path and opt in only for trusted input. Check the
+returned source against the requested reference. A malformed file or a page
+limit failure yields no successful partial text. Close the provider reader
+even when processing fails (the toolkit owns the reader once opened).

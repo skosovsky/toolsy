@@ -32,8 +32,13 @@ func keys(value map[string]any) []string {
 func checkReferences(value any) error {
 	switch typed := value.(type) {
 	case map[string]any:
-		if ref, ok := typed["$ref"]; ok && !strings.HasPrefix(stringValue(ref), "#/components/") {
-			return unsupported("external or non-component reference " + stringValue(ref))
+		if ref, ok := typed["$ref"]; ok {
+			if len(typed) != 1 {
+				return unsupported("component references cannot have sibling fields")
+			}
+			if !strings.HasPrefix(stringValue(ref), "#/components/") {
+				return unsupported("external or non-component reference " + stringValue(ref))
+			}
 		}
 		for _, key := range keys(typed) {
 			if err := checkReferences(typed[key]); err != nil {

@@ -63,3 +63,6 @@ Nil options reject construction. Host ports and callbacks are borrowed; the host
 owns their lifetime and synchronization. See the [shared constructor and ownership
 contract](../README.md#constructor-configuration-and-ownership) for option snapshots
 and the distinction between configuration containers and mutable host ports.
+
+Bind the store to the current session before accepting key/value input.
+After a rejected size change, read back the previous state before retrying.

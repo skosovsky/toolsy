@@ -33,3 +33,8 @@ discovery and all operations share that pool. Stop new calls before disposal;
 active calls remain unaffected. Ordinary `Introspect` retains bounded 90-second
 idle expiry. TLSConfig is cloned; referenced roots, certificates and callback
 state must remain immutable.
+
+For example, a required input object with a required enum field must include
+both values. Selecting name and color on the result does not authorize other
+fields. Validate the JSON value of that field against the output schema,
+without the transport envelope. On discovery failure discard the entire set.

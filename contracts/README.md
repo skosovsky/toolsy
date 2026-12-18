@@ -41,3 +41,9 @@ Protocol references:
 - [OpenAPI specification](https://spec.openapis.org/oas/v3.0.3.html)
 - [GraphQL specification](https://spec.graphql.org/September2025/)
 - [ProtoJSON mapping](https://protobuf.dev/programming-guides/json/)
+
+Treat a discovery result as a single catalog. Register it only on success.
+Check the named operation's input and output schemas together when changing
+protocol libraries. Compare JSON values and exact numeric tokens, including
+integers outside the safe JavaScript range. A rejected response never proves
+that a remote mutation had no effect.

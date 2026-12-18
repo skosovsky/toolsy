@@ -130,3 +130,7 @@ Nil options reject construction. Host ports and callbacks are borrowed; the host
 owns their lifetime and synchronization. See the [shared constructor and ownership
 contract](../README.md#constructor-configuration-and-ownership) for option snapshots
 and the distinction between configuration containers and mutable host ports.
+
+Choose the output shape before registering the query tool. Check document
+and encoded result budgets independently, including escaped identifiers.
+A failed retrieval must not populate a successful answer cache.

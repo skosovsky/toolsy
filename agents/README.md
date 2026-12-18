@@ -121,3 +121,8 @@ This remains an adapter for the pinned base envelopes plus the custom SSE/cancel
 extension; it neither runs the normative POST-step loop nor schedules remote task
 retries, durable continuation or cleanup jobs. Local HTTP/SSE tests do not prove
 remote cancellation acknowledgement means stopped execution.
+
+For step-stream v1 require both completed and is_last=true before accepting
+the terminal result. An unknown status or an interrupted stream without a
+valid terminal frame cannot establish success. Reconcile the original task
+by its ID before considering another creation request.

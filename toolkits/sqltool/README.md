@@ -83,3 +83,10 @@ Nil options reject construction. Host ports and callbacks are borrowed; the host
 owns their lifetime and synchronization. See the [shared constructor and ownership
 contract](../README.md#constructor-configuration-and-ownership) for option snapshots
 and the distinction between configuration containers and mutable host ports.
+
+The sqltool library package imports no SQLite driver. Its tests and the
+standalone examples/host program import modernc.org/sqlite explicitly.
+Before changing a host driver, stop writers, make a consistent backup and
+check schema, SELECT results and integrity_check on a separate copy.
+Read another copy with the old driver and rehearse restoring the backup.
+Keep the host's read-only permissions and query policy in both runs.

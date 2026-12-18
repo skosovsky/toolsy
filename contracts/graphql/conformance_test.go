@@ -159,6 +159,7 @@ func TestProtocolConformance(t *testing.T) {
 				toolsy.ToolInput{ArgsJSON: []byte(input)},
 				func(c toolsy.Chunk) error {
 					count++
+					checkSelection(t, tool, c.Data)
 					if c.MimeType != toolsy.MimeTypeJSON || !json.Valid(c.Data) {
 						t.Fatal("invalid result")
 					}
@@ -174,7 +175,7 @@ func TestProtocolConformance(t *testing.T) {
 		t.Fatalf("tools=%d ID=%s", len(tools), receivedID)
 	}
 	item := tools[1]
-	for _, invalid := range []string{`{"filter":{"color":"GREEN"}}`, `{"filter":{"color":"RED","count":null}}`, `{"filter":{"color":"RED","unknown":1}}`, `{"filter":{"color":"RED","count":2147483648}}`, `{"filter":{"color":"RED","count":1.5}}`} {
+	for _, invalid := range []string{`{}`, `{"filter":{}}`, `{"filter":{"color":"GREEN"}}`, `{"filter":{"color":"RED","count":null}}`, `{"filter":{"color":"RED","unknown":1}}`, `{"filter":{"color":"RED","count":2147483648}}`, `{"filter":{"color":"RED","count":1.5}}`} {
 		err = item.Execute(
 			context.Background(),
 			toolsy.NewRunEnv(nil),
@@ -383,5 +384,52 @@ func TestIntegralJSONSourceCoercion(t *testing.T) {
 		if (err == nil) != tc.valid {
 			t.Fatalf("source Int accepts %s = %v: %v", tc.literal, err == nil, err)
 		}
+	}
+}
+
+func checkSelection(t *testing.T, tool toolsy.Tool, raw []byte) {
+	t.Helper()
+	schema, err := jsonschemax.Compile(tool.Manifest().OutputSchema)
+	if err != nil {
+		t.Fatal(err)
+	}
+	value, err := jsonschemax.Decode(raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = schema.Validate(value); err != nil {
+		t.Fatal(err)
+	}
+	if tool.Manifest().Name == "graphql_query_item" {
+		item, ok := value.(map[string]any)
+		if !ok || len(item) != 2 || item["name"] != "useful" || item["color"] != "RED" {
+			t.Fatalf("selection: %s", raw)
+		}
+	}
+}
+
+func TestIntrospectionAtomicSelection(t *testing.T) {
+	// Arrange. The item object follows a valid scalar in discovery order.
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_ = json.NewEncoder(w).
+			Encode(introResponse{Data: &introData{Schema: introSchema{QueryType: &introTypeName{Name: "Query"}, Types: fixtureTypes()}}})
+	}))
+	defer server.Close()
+	for name, opts := range map[string]Options{
+		"missing": {AllowPrivateIPs: true},
+		"unknown": {AllowPrivateIPs: true, Selections: map[string][]Selection{"query.item": {{Name: "absent"}}}},
+		"limit":   {AllowPrivateIPs: true, MaxResponseBytes: 16},
+	} {
+		t.Run(name, func(t *testing.T) {
+			// Act.
+			tools, err := Introspect(t.Context(), server.URL, opts)
+			// Assert.
+			if err == nil || len(tools) != 0 {
+				t.Fatalf("partial discovery %d: %v", len(tools), err)
+			}
+			if name == "limit" && !errors.Is(err, textprocessor.ErrReadLimitExceeded) {
+				t.Fatal(err)
+			}
+		})
 	}
 }

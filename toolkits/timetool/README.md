@@ -77,3 +77,6 @@ Nil options reject construction. Host ports and callbacks are borrowed; the host
 owns their lifetime and synchronization. See the [shared constructor and ownership
 contract](../README.md#constructor-configuration-and-ownership) for option snapshots
 and the distinction between configuration containers and mutable host ports.
+
+Preserve the RFC3339 offset when supplying base_date. Reject arithmetic
+overflow and encoded result overflow before presenting a calculated time.

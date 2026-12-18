@@ -247,6 +247,11 @@ func TestParseDOCX_ExtractedTextExpansionExceedsLimit(t *testing.T) {
 
 func writeMinimalPDFWithText(t *testing.T, path, text string) {
 	t.Helper()
+	writeFixturePDF(t, path, text, false)
+}
+
+func writeFixturePDF(t *testing.T, path, text string, secondPage bool) {
+	t.Helper()
 	esc := func(s string) string {
 		s = strings.ReplaceAll(s, `\`, `\\`)
 		s = strings.ReplaceAll(s, `(`, `\(`)
@@ -262,10 +267,17 @@ func writeMinimalPDFWithText(t *testing.T, path, text string) {
 		fmt.Fprintf(&b, "%d 0 obj\n%s\nendobj\n", id, body)
 	}
 	addObj(1, "<</Type/Catalog/Pages 2 0 R>>")
-	addObj(2, "<</Type/Pages/Kids[3 0 R]/Count 1>>")
+	if secondPage {
+		addObj(2, "<</Type/Pages/Kids[3 0 R 6 0 R]/Count 2>>")
+	} else {
+		addObj(2, "<</Type/Pages/Kids[3 0 R]/Count 1>>")
+	}
 	addObj(3, "<</Type/Page/Parent 2 0 R/MediaBox[0 0 612 792]/Resources<</Font<</F1 4 0 R>>>>/Contents 5 0 R>>")
 	addObj(4, "<</Type/Font/Subtype/Type1/BaseFont/Helvetica>>")
 	addObj(5, fmt.Sprintf("<</Length %d>>stream\n%s\nendstream", len(stream), stream))
+	if secondPage {
+		addObj(6, "<</Type/Page/Parent 2 0 R/MediaBox[0 0 612 792]/Resources<</Font<</F1 4 0 R>>>>/Contents 5 0 R>>")
+	}
 	xrefPos := b.Len()
 	fmt.Fprintf(&b, "xref\n0 %d\n", len(offsets)+1)
 	b.WriteString("0000000000 65535 f \n")
