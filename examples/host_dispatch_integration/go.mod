@@ -3,14 +3,14 @@ module github.com/skosovsky/toolsy/examples/host_dispatch_integration
 go 1.27.5
 
 require (
-	github.com/skosovsky/flowy v0.13.0
-	github.com/skosovsky/guardy v0.13.0
-	github.com/skosovsky/prompty v0.15.0
-	github.com/skosovsky/toolsy v0.18.0
+	github.com/skosovsky/flowy v0.14.3
+	github.com/skosovsky/guardy v0.14.3
+	github.com/skosovsky/prompty v0.17.3
+	github.com/skosovsky/toolsy v0.20.9
 )
 
 require (
-	github.com/gabriel-vasile/mimetype v1.4.16 // indirect
+	github.com/gabriel-vasile/mimetype v1.4.17 // indirect
 	github.com/go-playground/locales v0.14.2 // indirect
 	github.com/go-playground/universal-translator v0.18.2 // indirect
 	github.com/go-playground/validator/v10 v10.30.6 // indirect

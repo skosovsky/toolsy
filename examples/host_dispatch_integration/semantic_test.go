@@ -4,23 +4,20 @@ package integration_test
 
 import (
 	"context"
+	"crypto/rand"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"strings"
-	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/skosovsky/flowy"
-	"github.com/skosovsky/flowy/checkpoint"
-	"github.com/skosovsky/flowy/testutil"
 	"github.com/skosovsky/guardy"
 	"github.com/skosovsky/prompty"
 
 	"github.com/skosovsky/toolsy"
-	"github.com/skosovsky/toolsy/adapters/execution/filejournal"
 	"github.com/skosovsky/toolsy/examples/host_dispatch/recipe"
 	integration "github.com/skosovsky/toolsy/examples/host_dispatch_integration"
 )
@@ -38,24 +35,6 @@ type args struct {
 }
 type request = recipe.Request[subject, scope, activity]
 type dispatcher = recipe.Dispatcher[subject, scope, activity]
-type trackingStore struct {
-	toolsy.OperationStore
-
-	mu      sync.Mutex
-	binding toolsy.OperationBinding
-}
-
-func (s *trackingStore) Claim(ctx context.Context, c toolsy.OperationClaim) (toolsy.ClaimResult, error) {
-	s.mu.Lock()
-	s.binding = c.Binding
-	s.mu.Unlock()
-	return s.OperationStore.Claim(ctx, c)
-}
-func (s *trackingStore) last() toolsy.OperationBinding {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	return s.binding
-}
 
 func setup(
 	t *testing.T,
@@ -117,11 +96,13 @@ func setup(
 	}
 	return d, view
 }
-func hostRequest(call prompty.ToolCallPart) (request, error) {
+
+func hostRequest() (request, error) {
+	id := rand.Text()
 	return request{
-		OperationID:           "intent-" + call.ID,
-		AttemptID:             "attempt-" + call.ID,
-		ActivityIdentity:      activity{Identity: "activity-" + call.ID},
+		OperationID:           fmt.Sprintf("intent-%s", id),
+		AttemptID:             fmt.Sprintf("attempt-%s", id),
+		ActivityIdentity:      activity{Identity: fmt.Sprintf("activity-%s", id)},
 		Subject:               subject{ID: "user", Allowed: true},
 		Scope:                 scope{ID: "tenant"},
 		PolicyFingerprint:     "acl",
@@ -167,7 +148,7 @@ func TestIntegrationRealNativeCallsSourceSchemaAndExactNumbers(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	requests, err := integration.Requests(response, hostRequest)
+	requests, err := integration.Requests(ctx, exec, response, hostRequest)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -211,13 +192,21 @@ func TestIntegrationRealApprovalBarrierAndResume(t *testing.T) {
 	store := toolsy.NewMemoryOperationStore()
 	var calls atomic.Int32
 	d, _ := setup(t, store, &calls, true)
+	manifests, err := d.Manifests()
+	if err != nil {
+		t.Fatal(err)
+	}
+	exec, err := integration.Prompt(manifests)
+	if err != nil {
+		t.Fatal(err)
+	}
 	response := prompty.NewResponse(
 		[]prompty.ContentPart{
 			prompty.ToolCallPart{ID: "first", Name: "write", Args: `{"id":1,"amount":1}`},
 			prompty.ToolCallPart{ID: "second", Name: "write", Args: `{"id":1,"amount":1}`},
 		},
 	)
-	requests, err := integration.Requests(response, hostRequest)
+	requests, err := integration.Requests(ctx, exec, response, hostRequest)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -229,6 +218,20 @@ func TestIntegrationRealApprovalBarrierAndResume(t *testing.T) {
 	var pending *toolsy.PendingApprovalError
 	if !errors.As(results[0].Err, &pending) {
 		t.Fatal(results)
+	}
+	if calls.Load() != 0 || len(results) != 1 || pending.Challenge.Binding.OperationID != requests[0].OperationID {
+		t.Fatal("approval barrier failed")
+	}
+	forged := requests[0]
+	token, err := json.Marshal(flowy.ResumeToken{ThreadID: "run", SnapshotRevision: 4})
+	if err != nil {
+		t.Fatal(err)
+	}
+	forged.GrantID = string(token)
+	forged.AttemptID = "unauthenticated-resume"
+	denied, e := d.OneShot(ctx, forged)
+	if e != nil || denied.Decision == "continue" || denied.Model != nil || calls.Load() != 0 {
+		t.Fatalf("untrusted grant: %+v %v", denied, e)
 	}
 	now := time.Now()
 	if err = store.PutGrant(
@@ -245,11 +248,13 @@ func TestIntegrationRealApprovalBarrierAndResume(t *testing.T) {
 	}
 	r := requests[0]
 	r.GrantID = "authenticated-grant"
-	r.CallID = "resumed-provider"
+
 	r.AttemptID = "resume-attempt"
 	resumed, err := d.OneShot(ctx, r)
 	// Assert.
 	if err != nil || len(results) != 1 || results[0].Decision != "approval" || resumed.Decision != "continue" ||
+		resumed.Model == nil ||
+		resumed.Model.CallID != "first" ||
 		calls.Load() != 1 {
 		t.Fatalf("results=%+v resumed=%+v err=%v", results, resumed, err)
 	}
@@ -281,120 +286,51 @@ type state struct {
 	Result                          []byte
 }
 
-//nolint:gocognit // Exercise the real dispatch/reconcile state machine in one readable recovery fixture.
-func TestIntegrationRealDurableActivityReconcilesDeliveryLossViaAuthorizedReplay(t *testing.T) {
-	// Arrange: real continuation journal plus reopened durable tool journal.
-	ctx := context.Background()
-	path := t.TempDir() + "/operations.json"
-	journal, err := filejournal.Open(path, 0)
+func TestIntegrationAdmission(t *testing.T) {
+	// Arrange. Use the actual manifest to admit every call before allocating intents.
+	var effects, issued atomic.Int32
+	d, _ := setup(t, toolsy.NewMemoryOperationStore(), &effects, false)
+	manifests, err := d.Manifests()
 	if err != nil {
 		t.Fatal(err)
 	}
-	tracked := &trackingStore{OperationStore: journal}
-	var calls atomic.Int32
-	d, _ := setup(t, tracked, &calls, false)
-	lost := errors.New("delivery lost after completed outcome")
-	graphBuilder := flowy.NewGraph[state, flowy.NoEffect](func(_, update state) state { return update })
-	graphBuilder.AddNode("dispatch", func(ctx context.Context, s state) (state, flowy.Directive, error) {
-		outcome, activityErr := flowy.CallActivity(ctx, flowy.ActivityRequest{
-			Key:            "host-activity",
-			Implementation: "typed-host-dispatch",
-			Input:          []byte(`{"id":9007199254740993,"amount":1.25}`),
-			Dispatch: func(ctx context.Context, inv flowy.ActivityInvocation) ([]byte, error) {
-				r, _ := hostRequest(prompty.ToolCallPart{ID: s.CallID})
-				r.CallID = s.CallID
-				r.Tool = "write"
-				r.Args = inv.Input
-				r.OperationID = s.OperationID
-				r.AttemptID = fmt.Sprintf("attempt-%d", inv.Attempt)
-				r.ActivityIdentity = activity{Identity: inv.Identity}
-				result, e := d.OneShot(ctx, r)
-				if e != nil {
-					return nil, e
-				}
-				if result.Decision != "continue" {
-					return nil, result.Err
-				}
-				return nil, lost
-			},
-			Reconcile: func(ctx context.Context, record flowy.ActivityRecord) ([]byte, error) {
-				reopened, e := filejournal.Open(path, 0)
-				if e != nil {
-					return nil, e
-				}
-				binding := tracked.last()
-				stored, found, e := reopened.Inspect(ctx, binding)
-				if e != nil {
-					return nil, e
-				}
-				if !found || stored.State != toolsy.OperationCompleted {
-					return nil, flowy.ErrActivityUnknown
-				}
-				recovered, _ := setup(t, reopened, &calls, false)
-				r, _ := hostRequest(prompty.ToolCallPart{ID: "recovered-provider"})
-				r.CallID = "recovered-provider"
-				r.Tool = "write"
-				r.Args = []byte(`{"id":9007199254740993,"amount":1.25}`)
-				r.OperationID = s.OperationID
-				r.AttemptID = "recovered-attempt"
-				r.ActivityIdentity = activity{Identity: record.Identity}
-				result, e := recovered.OneShot(ctx, r)
-				if e != nil {
-					return nil, e
-				}
-				if result.Decision != "continue" {
-					return nil, result.Err
-				}
-				return json.Marshal(result.Model)
-			},
-		})
-		if activityErr != nil {
-			return s, flowy.Fail("host-dispatch"), activityErr
+	exec, err := integration.Prompt(manifests)
+	if err != nil {
+		t.Fatal(err)
+	}
+	first := prompty.ToolCallPart{ID: "first", Name: "write", Args: `{"id":1,"amount":1}`}
+	for _, scenario := range []string{"bad", "incomplete", "refusal", "state", "duplicate", "empty", "cancel"} {
+		second := prompty.ToolCallPart{ID: "next", Name: first.Name, Args: first.Args}
+		ctx, cancel := context.WithCancel(t.Context())
+		response := &prompty.Response{Outcome: prompty.OutcomeToolCalls}
+		switch scenario {
+		case "bad":
+			second.Args = `{"id":"bad","amount":1}`
+		case "incomplete":
+			response.Outcome = prompty.OutcomeIncomplete
+		case "refusal":
+			response.Outcome = prompty.OutcomeRefusal
+		case "state":
+			response.ContinuationUnavailable = true
+		case "duplicate":
+			second.ID = first.ID
+		case "empty":
+			second.ID = ""
+		case "cancel":
+			cancel()
 		}
-		s.ActivityID = outcome.Identity
-		s.Result = outcome.Payload
-		return s, flowy.End(), nil
-	}).AllowNoOutgoingRoute("dispatch").SetEntryPoint("dispatch")
-	graph, err := graphBuilder.Compile()
-	if err != nil {
-		t.Fatal(err)
-	}
-	runner, err := flowy.NewDurableRunner(
-		graph,
-		testutil.NewMemoryExecutionStore(nil),
-		flowy.ExecutionDescriptor{
-			GraphID:           "host-recipe",
-			GraphRevision:     "recipe",
-			StateCodec:        "json",
-			EffectsCodec:      "json",
-			ExecutionContract: "sync",
-			ReplayPolicy:      flowy.StepReplayPolicy{Label: "host-activities", Mode: flowy.StepReplaySafe},
-		},
-		checkpoint.JSONSerializer[state]{},
-		checkpoint.JSONSerializer[[]flowy.NoEffect]{},
-		flowy.DurableOptions{Owner: "host", LeaseTTL: time.Minute},
-	)
-	if err != nil {
-		t.Fatal(err)
-	}
-	// Act.
-	first, err := runner.Start(ctx, "run", state{CallID: "provider-original", OperationID: "host-intent"})
-	if !errors.Is(err, lost) || first == nil {
-		t.Fatalf("first=%+v err=%v", first, err)
-	}
-	second, err := runner.Resume(ctx, first.ResumeToken)
-	// Assert: activity reconciliation obtains result through current Session, not raw Inspect bytes.
-	if err != nil || second == nil || calls.Load() != 1 {
-		t.Fatalf("second=%+v calls=%d err=%v", second, calls.Load(), err)
-	}
-	var modelResult recipe.ModelResult
-	if err := json.Unmarshal(second.State.Result, &modelResult); err != nil {
-		t.Fatal(err)
-	}
-	if modelResult.CallID != "recovered-provider" || second.State.CallID != "provider-original" ||
-		second.State.OperationID != "host-intent" ||
-		second.State.ActivityID == "" ||
-		second.State.ActivityID == second.State.OperationID {
-		t.Fatalf("%+v model=%+v", second.State, modelResult)
+		response.Content = []prompty.ContentPart{first, second}
+		// Act.
+		batch, e := integration.Requests(
+			ctx,
+			exec,
+			response,
+			func() (request, error) { issued.Add(1); return hostRequest() },
+		)
+		cancel()
+		// Assert.
+		if e == nil || len(batch) != 0 || issued.Load() != 0 || effects.Load() != 0 {
+			t.Fatalf("%s: admission err=%v issued=%d effects=%d", scenario, e, issued.Load(), effects.Load())
+		}
 	}
 }

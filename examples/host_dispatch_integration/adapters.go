@@ -2,8 +2,11 @@
 package integration
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
+	"time"
+	"unicode/utf8"
 
 	"github.com/skosovsky/guardy"
 	"github.com/skosovsky/prompty"
@@ -32,30 +35,56 @@ func Prompt(manifests toolsy.ManifestSet) (*prompty.PromptExecution, error) {
 	return exec.WithToolScope(scope)
 }
 
-// Requests consumes native call parts, using host-issued identities and authority.
-// Fragmented calls require upstream finalization; text parts do not dispatch tools.
+// Prompty validates each original schema before this pure extension point.
+// The recipe checks the host's typed policy after final binding.
+type sourceSchemaOnly struct{}
+
+func (sourceSchemaOnly) ValidateToolCall(string, string) error { return nil }
+
+// Requests admits one complete response for this stateless offline provider.
+// Call only after checking the transport and stream terminal errors.
+// The host allocator receives no untrusted identifier or arguments.
 func Requests[S, C any, A comparable](
-	response *prompty.Response,
-	host func(prompty.ToolCallPart) (recipe.Request[S, C, A], error),
+	ctx context.Context, exec *prompty.PromptExecution, response *prompty.Response,
+	host func() (recipe.Request[S, C, A], error),
 ) ([]recipe.Request[S, C, A], error) {
-	if response == nil || host == nil {
-		return nil, errors.New("integration: response and trusted host mapper required")
+	if response == nil || exec == nil || host == nil {
+		return nil, errors.New("integration: missing admission input")
 	}
-	var requests []recipe.Request[S, C, A]
-	for _, part := range response.Content {
-		call, ok := part.(prompty.ToolCallPart)
-		if !ok {
-			continue
+	calls, err := prompty.AdmitToolCalls(ctx, exec, response, sourceSchemaOnly{})
+	if err != nil {
+		return nil, err
+	}
+	assistant, err := response.AssistantMessage()
+	if err != nil {
+		return nil, err
+	}
+	history := exec.Clone().Messages
+	history = append(history, assistant)
+	if err = prompty.ValidateContinuation(history, prompty.ProfileIdentity{}, time.Now()); err != nil {
+		return nil, err
+	}
+	seen := make(map[string]bool, len(calls))
+	for _, call := range calls {
+		if call.ID == "" || !utf8.ValidString(call.ID) || seen[call.ID] || call.ArgsChunk != "" {
+			return nil, errors.New("integration: incomplete or duplicate native call")
 		}
-		if call.ArgsChunk != "" {
-			return nil, errors.New("integration: fragmented calls must be finalized")
-		}
-		r, err := host(call)
-		if err != nil {
+		seen[call.ID] = true
+	}
+	requests := make([]recipe.Request[S, C, A], 0, len(calls))
+	for _, call := range calls {
+		if err = ctx.Err(); err != nil {
 			return nil, err
+		}
+		r, e := host()
+		if e != nil {
+			return nil, e
 		}
 		r.CallID, r.Tool, r.Args = call.ID, call.Name, json.RawMessage(call.Args)
 		requests = append(requests, r)
+	}
+	if err = ctx.Err(); err != nil {
+		return nil, err
 	}
 	return requests, nil
 }

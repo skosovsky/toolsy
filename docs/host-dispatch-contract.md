@@ -21,8 +21,9 @@ adapters live in the separate `examples/host_dispatch_integration` module.
 The host snapshots request bytes before invocation. The supplied view creates the
 Session and supplies the exact source manifests. A capability is visibility, not
 an authorization grant. Source schemas remain admission contracts; provider
-lowering must not replace them. Raw preflight must not execute the binder or reject
-aliases accepted by the tool's canonical binder. Final schema and policy checks
+lowering must not replace them. The recipe's structural preflight does not run the binder. A provider
+batch must already conform to its advertised source schemas at admission.
+A binder alias outside that contract is unavailable to that provider. Final schema and policy checks
 belong to the prepared execution path. A binder is not an effectful activity.
 
 ## Admission and transitions
@@ -84,7 +85,7 @@ attempts may cause at most one handler invocation.
 
 After delivery loss: `Inspect` confirms completed state without executing or
 revealing a model payload; replay is obtained through the current Session with a
-new provider CallID and the same OperationID. Unknown/in-progress never causes
+fresh AttemptID and the same OperationID. Keep CallID on continuation. Unknown/in-progress never causes
 blind dispatch. Trusted reconciliation requires external evidence; neither a
 lease expiry nor a model assertion proves absence of an effect. Local journal
 reopen tests demonstrate local durability, not distributed exactly-once effects.
@@ -105,3 +106,39 @@ reopen tests demonstrate local durability, not distributed exactly-once effects.
 AC1–AC7: recipe contract/operation tests, including durable reopen and fault
 injection. AC8: runnable provider-neutral main and real consumer semantic fixtures.
 AC9: module-wide race/lint and both dependency modes.
+
+## Consumer acceptance contract
+
+Prompty owns projection, complete response admission and stop decisions.
+Before dispatch require an intact assistant turn and continuation state.
+AdmitToolCalls checks all source arguments, even the last, before any
+binder or effect. Reject a second numeric id supplied as "bad", a refusal,
+an incomplete response or lost required state with zero handlers. Preserve
+9007199254740993. Guardy owns cleanup and validation. Keep safe in Value
+and Raw, exclude the original secret from metadata and history. Reject
+incompatible final schemas before the handler. Preserve cancellation and
+both direct and wrapped deadline errors. Toolsy validates prepared arguments
+per action. There is no rollback of earlier completions. Check both the Go
+error and ToolOutcome.ExecutionError before using a result. Keep a single
+ordered assistant turn and matching tool results for continuation.
+
+Flowy owns Activity and durable continuation. The application authenticates,
+authorizes, allocates independent business IDs, binds the actual activity
+identity to the operation and original call, and owns transaction boundaries,
+reconciliation and delivery. A resume token locates state and conveys no
+approval. Routery owns the stream permit until Lifetime finishes. A failed
+read permits no second opening. Keep twelve concurrent contexts separate.
+Cancellation before dispatch yields zero handlers.
+
+| Fixture | Required outcome |
+| --- | --- |
+| Payroll 2026-10 | Two turns, one read for req-42, wages:oct:r3 actual 22000, impact -2000, profit delta +3000 |
+| Wrong tool, period, extra call, early cancellation | One turn, zero reads, no report |
+| Missing row | One read, no second turn or report |
+| Refusal, incomplete, wrong sign or source, truncated JSON, late cancellation | Two turns, one read, no report |
+| first and second pending batch | One approval challenge, zero effects until a verified grant, only the first call may proceed on that grant |
+| Lost delivery, same request | One initial effect, two Resume deliveries after restart, one total effect, provider-original retained with host-intent and the original ActivityIdentity, fresh AttemptID on replay |
+| Linked new request | Only a trusted link to host-intent allows recovered-provider in the reply. Keep provider-original in the host record |
+| Lost receipt | Reconcile the original downstream key. No blind retry or delivery on uncertainty, cancellation or failed checkpoint |
+| Document with lookup | Two authenticated deliveries of the same clarification, one recalculation at the new version, no cross-period acceptance or change to actual P&L from scenarios |
+| Approval dialogue | After lost delivery and two resumes, one application and one notification with separate receipts, zero visits until the doctor decides. Reading receipts requires current rights and no new action |

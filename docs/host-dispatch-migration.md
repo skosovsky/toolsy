@@ -61,7 +61,7 @@ a nil projection is intentionally not model-deliverable. Progress, controls,
 effects, raw errors and diagnostic causes belong to trusted host consumers.
 
 New intents receive fresh OperationIDs even if name+args are identical. Redelivery
-retains the stored OperationID and ActivityIdentity, with a new CallID and attempt.
+retains the stored OperationID and ActivityIdentity, with the original CallID and a fresh attempt. Only a proven new provider request receives a new CallID.
 Approval must come from an authenticated issuer bound to the prepared challenge.
 Edited arguments or changed subject/scope, tool/schema/view/policy or dependency
 identity require new authorization; an old grant is not reusable authority.
@@ -78,3 +78,21 @@ guard decisions and durable activity recovery. Keep caller-specific dependencies
 there or in your own application; they do not become core dependencies. Existing
 one-shot helpers remain usable for their simple JSON contract; switch full lifecycle
 callers to one host execution owner.
+
+## Replacing application bridges
+
+Replace the old mapping from provider ID to operation, activity and attempt
+in one cutover. Persist their association before the external write. Stop
+writers and reconcile unknown effects before migrating journals or checkpoints.
+Keep a stable downstream key. Reauthenticate every delivery and require a
+fresh trusted grant where needed. A replacement provider request must have
+an application-verified link to that stored intent. Never infer this link
+from equal arguments. A resume of the original turn retains its original ID.
+
+Replace the ID-less invoker loop with one explicit dispatcher. Check transport
+and terminal status, validate continuation and admit the entire batch against
+the source schemas before giving it to the recipe. Stop on the first approval,
+execution error or other non-continuing decision. Replace unsafe history before
+persistence or projection. Use exactly one execution path for each item, through
+Activity when durable or through the direct session otherwise. Do not run a
+second scheduler or duplicate the operation journal.
