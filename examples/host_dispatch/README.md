@@ -28,7 +28,11 @@ retries. A simple JSON-only convenience helper in a caller remains appropriate
 only when identity/control/effects/approval/recovery are outside its contract.
 Use the full host dispatcher for that lifecycle.
 
-Only sequential batches are supported. Internal/user payloads and diagnostics
+Only sequential batches are supported. The recipe checks the raw JSON and
+text identifiers of every request before dispatching the first. It uses the
+repository's internal argument decoder. If copying the recipe outside Toolsy,
+enforce the [same input limits](../../docs/host-dispatch-contract.md)
+before dispatch. Keep normalization and authorization in the tool. Internal/user payloads and diagnostics
 never enter ModelResult; progress remains host-only. Binary delivery requires a
 separate renderer. A reducer must support a durable outbox/atomic state boundary
 before a host can promise exactly-once reducer effects across crashes. The memory

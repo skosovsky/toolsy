@@ -3,6 +3,8 @@ package toolsy
 import (
 	"context"
 	"fmt"
+
+	"github.com/skosovsky/toolsy/internal/jsonschemax"
 )
 
 // ArgsBindRequest is the raw execution boundary passed to an [ArgsBinder].
@@ -273,7 +275,7 @@ func bindTypedArgs[TSubject, TScope, TArgs any](
 	argsBinder ArgsBinder[TArgs],
 ) (ValidatedArgs[TArgs], error) {
 	if argsBinder != nil {
-		if _, err := decodeInputJSON(input.ArgsJSON); err != nil {
+		if _, err := jsonschemax.DecodeInput(input.ArgsJSON); err != nil {
 			return ValidatedArgs[TArgs]{}, wrapJSONParseError(err)
 		}
 		bound, err := argsBinder(ctx, ArgsBindRequest{

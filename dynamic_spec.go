@@ -7,6 +7,8 @@ import (
 	"fmt"
 	"maps"
 	"reflect"
+
+	"github.com/skosovsky/toolsy/internal/jsonschemax"
 )
 
 // SchemaProvider supplies a JSON Schema map for dynamic tools.
@@ -79,7 +81,7 @@ func NewDynamicToolFromSpec(spec DynamicToolSpec) (Tool, error) {
 	}
 
 	validateInput := func(ctx context.Context, input *ToolInput) (map[string]any, error) {
-		v, err := decodeInputJSON(input.ArgsJSON)
+		v, err := jsonschemax.DecodeInput(input.ArgsJSON)
 		if err != nil {
 			return nil, wrapJSONParseError(err)
 		}
@@ -154,7 +156,7 @@ func bindDynamicChange(input *ToolInput, compiled schemaValidator, candidate map
 	if err != nil {
 		return nil, NewInternalError(err)
 	}
-	final, err := decodeInputJSON(raw)
+	final, err := jsonschemax.DecodeInput(raw)
 	if err != nil || !reflect.DeepEqual(candidate, final) {
 		return nil, NewValidationError("dynamic transformation must preserve JSON types")
 	}

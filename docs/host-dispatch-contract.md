@@ -28,7 +28,11 @@ belong to the prepared execution path. A binder is not an effectful activity.
 ## Admission and transitions
 
 `Dispatch` accepts sequential batches only. It checks all identities, membership
-and valid raw JSON before the first handler. Duplicate call, operation, attempt
+and valid raw JSON before the first handler. Text identifiers must be UTF-8.
+Activity values must be comparable, nonzero and equal to themselves. Dependency
+fingerprints and mapped activity keys may be binary. Raw JSON must be a single
+document within the core depth and node limits, with valid Unicode and unique
+object keys. This check does not run the binder or infer a schema. Duplicate call, operation, attempt
 or activity identities within a batch are rejected. Redelivery uses a separate
 batch. A second concurrent call on the same dispatcher is rejected; independent
 hosts rely on the journal's atomic claim, not that local barrier. The host must

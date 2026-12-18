@@ -8,9 +8,12 @@ import (
 	"errors"
 	"fmt"
 	"mime"
+	"reflect"
 	"sync"
+	"unicode/utf8"
 
 	"github.com/skosovsky/toolsy"
+	"github.com/skosovsky/toolsy/internal/jsonschemax"
 )
 
 // Host decisions determine whether another sequential invocation is permitted.
@@ -138,6 +141,20 @@ func (d *Dispatcher[S, C, A]) Dispatch(
 	return results, nil
 }
 
+func (r Request[S, C, A]) validIdentity() bool {
+	for _, id := range []string{r.CallID, r.OperationID, r.AttemptID, r.Tool, r.PolicyFingerprint} {
+		if id == "" || !utf8.ValidString(id) {
+			return false
+		}
+	}
+	if !utf8.ValidString(r.GrantID) || r.DependencyFingerprint == "" {
+		return false
+	}
+	// A comparable interface can hold a slice. Check before map access.
+	key := reflect.ValueOf(r.ActivityIdentity)
+	return key.IsValid() && key.Comparable() && !key.IsZero()
+}
+
 func (d *Dispatcher[S, C, A]) admit(requests []Request[S, C, A]) error {
 	manifests, err := d.Manifests()
 	if err != nil {
@@ -145,11 +162,8 @@ func (d *Dispatcher[S, C, A]) admit(requests []Request[S, C, A]) error {
 	}
 	calls, ops, attempts := map[string]bool{}, map[string]bool{}, map[string]bool{}
 	activities := map[A]bool{}
-	var zero A
 	for _, r := range requests {
-		if r.CallID == "" || r.OperationID == "" || r.AttemptID == "" || r.ActivityIdentity == zero ||
-			r.PolicyFingerprint == "" ||
-			r.DependencyFingerprint == "" {
+		if !r.validIdentity() {
 			return errors.New("host dispatch: trusted identities and fingerprints required")
 		}
 		if calls[r.CallID] || ops[r.OperationID] || attempts[r.AttemptID] || activities[r.ActivityIdentity] {
@@ -158,10 +172,14 @@ func (d *Dispatcher[S, C, A]) admit(requests []Request[S, C, A]) error {
 		if !manifests.Has(r.Tool) {
 			return errors.New("host dispatch: tool outside view")
 		}
-		if !json.Valid(r.Args) {
+		if _, err := jsonschemax.DecodeInput(r.Args); err != nil {
 			return errors.New("host dispatch: invalid raw JSON")
 		}
 		calls[r.CallID], ops[r.OperationID], attempts[r.AttemptID], activities[r.ActivityIdentity] = true, true, true, true
+		// A key containing NaN can be inserted but never found again.
+		if !activities[r.ActivityIdentity] {
+			return errors.New("host dispatch: unstable activity identity")
+		}
 	}
 	return nil
 }

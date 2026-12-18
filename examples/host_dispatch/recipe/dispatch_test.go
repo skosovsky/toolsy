@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"math"
 	"strconv"
 	"strings"
 	"sync"
@@ -972,5 +973,67 @@ func TestAC6BinaryActivityBinding(t *testing.T) {
 				t.Fatalf("decision=%v calls=%v", out.Decision, f.calls.Load())
 			}
 		})
+	}
+}
+
+func TestAC1FinalInput(t *testing.T) {
+	for name, edit := range map[string]func(*request){
+		"duplicate": func(r *request) { r.Args = json.RawMessage(`{"id":1,"\u0069d":2}`) },
+		"unicode":   func(r *request) { r.Args = json.RawMessage(`{"id":1,"note":"\ud800"}`) },
+		"byte":      func(r *request) { r.Args = json.RawMessage("{\"id\":1,\"note\":\"\xff\"}") },
+		"depth":     func(r *request) { r.Args = json.RawMessage(strings.Repeat("[", 130) + "0" + strings.Repeat("]", 130)) },
+		"nodes":     func(r *request) { r.Args = json.RawMessage("[" + strings.Repeat("0,", 100000) + "0]") },
+		"operation": func(r *request) { r.OperationID = "\xff" },
+		"call":      func(r *request) { r.CallID = "\xff" },
+		"attempt":   func(r *request) { r.AttemptID = "\xff" },
+		"grant":     func(r *request) { r.GrantID = "\xff" },
+		"policy":    func(r *request) { r.PolicyFingerprint = "\xff" },
+	} {
+		t.Run(name, func(t *testing.T) {
+			// Arrange.
+			f := newFixture(t, "success", nil, nil, true)
+			a, b := req("a"), req("b")
+			edit(&b)
+			// Act.
+			out, err := f.d.Dispatch(t.Context(), []request{a, b}, false)
+			// Assert.
+			if err == nil || len(out) != 0 || f.calls.Load() != 0 || f.effects.Load() != 0 || f.binder.Load() != 0 {
+				t.Fatalf(
+					"admission=%v results=%d calls=%d effects=%d binds=%d",
+					err,
+					len(out),
+					f.calls.Load(),
+					f.effects.Load(),
+					f.binder.Load(),
+				)
+			}
+		})
+	}
+}
+
+func TestAC1ActivityEquality(t *testing.T) {
+	for _, key := range []any{[]int{1}, math.NaN()} {
+		// Arrange.
+		f := newFixture(t, "success", nil, nil, false)
+		d, err := recipe.New[subject, scope, any](f.view, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		r := recipe.Request[subject, scope, any]{
+			CallID:                "a",
+			OperationID:           "op",
+			AttemptID:             "attempt",
+			Tool:                  req("a").Tool,
+			ActivityIdentity:      key,
+			Args:                  json.RawMessage(`{"id":1}`),
+			PolicyFingerprint:     "policy",
+			DependencyFingerprint: "dep",
+		}
+		// Act.
+		_, err = d.Dispatch(t.Context(), []recipe.Request[subject, scope, any]{r}, false)
+		// Assert.
+		if err == nil || f.calls.Load() != 0 {
+			t.Fatal("invalid activity identity admitted")
+		}
 	}
 }

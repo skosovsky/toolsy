@@ -4,33 +4,17 @@ import (
 	"bytes"
 	"encoding"
 	"encoding/json"
-	"encoding/json/jsontext"
 	jsonv2 "encoding/json/v2"
-	"errors"
 	"math"
 	"reflect"
 
 	"github.com/skosovsky/toolsy/internal/jsonschemax"
 )
 
-// Decode within the existing depth, node and duplicate-key limits first.
-// The general decoder follows encoding/json v1 for results. An argument
-// must never silently replace invalid bytes or a lone surrogate with U+FFFD.
-func decodeInputJSON(raw []byte) (any, error) {
-	value, err := jsonschemax.Decode(raw)
-	if err != nil {
-		return nil, err
-	}
-	if !jsontext.Value(raw).IsValid(jsontext.AllowDuplicateNames(true)) {
-		return nil, errors.New("toolsy: invalid Unicode in JSON arguments")
-	}
-	return value, nil
-}
-
 // Check the final representation without invoking the binder or validators again.
 // A marshal comparison would collapse absent and explicitly empty omitempty fields.
 func validateBoundValue[T any](bound ValidatedArgs[T]) error {
-	if _, err := decodeInputJSON(bound.Raw); err != nil {
+	if _, err := jsonschemax.DecodeInput(bound.Raw); err != nil {
 		return NewValidationError("args binder must provide one valid final JSON value", "args")
 	}
 	var decoded T
