@@ -2,7 +2,7 @@
 
 Run `go run ./examples/host_dispatch` from the repository root. The local trusted
 operator receives a bound approval challenge, approves that exact action, executes
-an exact integer write and redelivers it with a new provider correlation. Only the
+an exact integer write and redelivers it with the original provider CallID and a fresh AttemptID. Only the
 fresh execution prints a reducer effect. No provider credentials are required.
 
 `recipe` is host application code: BYOT Request carries provider CallID separately

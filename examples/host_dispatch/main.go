@@ -113,12 +113,12 @@ func run() error {
 	); err != nil {
 		return err
 	}
-	r.CallID, r.AttemptID, r.GrantID = "provider-resume", "attempt-two", "local-grant"
+	r.AttemptID, r.GrantID = "attempt-two", "local-grant"
 	result, err := d.OneShot(ctx, r)
 	if err != nil {
 		return err
 	}
-	if result.Decision != "continue" {
+	if !deliverable(result, r.CallID) {
 		return errors.Join(fmt.Errorf("resume: %s", result.Decision), result.Err)
 	}
 	wire, err := json.Marshal(result.Model)
@@ -126,10 +126,14 @@ func run() error {
 		return err
 	}
 	fmt.Println(string(wire))
-	r.CallID, r.AttemptID = "provider-redelivery", "attempt-three"
+	r.AttemptID = "attempt-three"
 	replay, err := d.OneShot(ctx, r)
 	if err != nil {
 		return err
+	}
+	if !deliverable(replay, r.CallID) ||
+		replay.Outcome.Envelope.Metadata[toolsy.ReplaySourceMetadata] != toolsy.ReplaySourceOperation {
+		return errors.Join(fmt.Errorf("redelivery: %s", replay.Decision), replay.Err)
 	}
 	wire, err = json.Marshal(replay.Model)
 	if err != nil {
@@ -137,4 +141,11 @@ func run() error {
 	}
 	fmt.Println(string(wire))
 	return nil
+}
+
+func deliverable(result recipe.Result, callID string) bool {
+	return result.Err == nil && result.Outcome.ExecutionError == nil && result.Decision == recipe.Continue &&
+		result.Model != nil &&
+		result.Model.CallID == callID &&
+		!result.Model.IsError
 }

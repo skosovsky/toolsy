@@ -39,8 +39,11 @@ Call Requests only after checking the provider and stream terminal errors.
 Pass the actual scoped prompt, complete response and a host allocator with
 no model inputs. This example uses a stateless destination. Replace it with
 the actual destination identity for provider-bound continuation state.
-A denied, incomplete or invalid batch allocates no intents. The allocator
-must tolerate abandoned allocations if cancelled. Approval stops dispatch.
+Requests allocates no intents on response, source-schema, continuation
+or native ID rejection. Allow abandoned reservations on cancellation,
+allocator failure or later rejection by Dispatch. For example, duplicate
+argument keys can pass source admission and fail structural preflight.
+Apply current authorization before each action and receipt delivery. Approval stops dispatch.
 Neither the original call ID nor a serialized ResumeToken grants consent.
 
 ## Recovery fixtures
@@ -78,10 +81,15 @@ transactional outbox, real receipts and domain-specific acceptance tests.
 
 For each fixture we ran a control with its own copy of runTurn and projectTurn
 and then the shared version. This measures duplication at the consumer boundary,
-not changes to runtime work. The control used 48 nonblank body lines per pair
-(excluding signatures, outer braces and t.Helper). Sharing leaves one 48-line
-pair and one initial call per consumer. The six coordination steps were view
+not changes to runtime work. The control used 54 nonblank body lines per pair
+(excluding signatures, outer braces and t.Helper). Sharing leaves one 54-line
+pair and one initial call per consumer. Both versions perform the same six logical steps, subject to early stop. These are view
 export, prompt projection, batch admission and allocation, dispatch, correlated
 stop or result handling, and ordered continuation validation. Each consumer
-now requests one turn. Approval and subsequent receipt delivery remain host
+requests one turn in both versions. The shared implementation removes
+54 duplicate body lines across these two consumers. Approval and subsequent receipt delivery remain host
 decisions. Keep this adapter test-local pending real consumer integrations.
+The stateless fixture reconstructs assistant calls from trusted correlations
+and fixture-approved public arguments, dropping unrelated provider text.
+For private inputs supply a domain-specific safe projection. Preserve any
+required opaque provider state under its actual continuation policy.

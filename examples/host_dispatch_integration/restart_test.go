@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -63,11 +64,14 @@ func TestIntegrationCheckpointFailures(t *testing.T) {
 				cancel()
 				want = context.Canceled
 			} else {
-				f.store.fail = true
+				if e := os.Mkdir(f.store.path+".tmp", 0700); e != nil {
+					t.Fatal(e)
+				}
 			}
 			// Act.
 			result, err := f.runner.Start(ctx, "run", original())
 			// Assert.
+			assertNoCheckpoint(t, f.store)
 			if !errors.Is(err, want) || f.calls.Load() != 0 || result != nil && len(result.State.Result) != 0 {
 				t.Fatalf("result=%+v err=%v calls=%d", result, err, f.calls.Load())
 			}
@@ -89,7 +93,6 @@ type diskCheckpoints struct {
 
 	path string
 	rows []flowy.ExecutionEnvelope
-	fail bool
 }
 
 func saveJSON(path string, value any) error {
@@ -118,6 +121,10 @@ func openCheckpoints(ctx context.Context, path string) (*diskCheckpoints, error)
 	} else if err != nil {
 		return nil, err
 	}
+	return d.restore(ctx)
+}
+
+func (d *diskCheckpoints) restore(ctx context.Context) (*diskCheckpoints, error) {
 	lease, err := d.AcquireExecution(ctx, "run", "restore", time.Minute)
 	if err != nil {
 		return nil, err
@@ -143,17 +150,19 @@ func (d *diskCheckpoints) CommitExecution(
 	lease flowy.ExecutionLease,
 	row flowy.ExecutionEnvelope,
 ) (flowy.ExecutionEnvelope, error) {
-	if d.fail {
-		return flowy.ExecutionEnvelope{}, errCheckpoint
-	}
 	stored, err := d.MemoryExecutionStore.CommitExecution(ctx, rev, lease, row)
 	if err != nil {
 		return flowy.ExecutionEnvelope{}, err
 	}
-	d.rows = append(d.rows, flowy.CloneExecutionEnvelope(stored))
-	if err = saveJSON(d.path, d.rows); err != nil {
-		return flowy.ExecutionEnvelope{}, err
+	next := append(slices.Clone(d.rows), flowy.CloneExecutionEnvelope(stored))
+	if err = saveJSON(d.path, next); err != nil {
+		// The single writer abandons the failed lease and restores the last
+		// committed view before returning the storage failure to the runner.
+		d.MemoryExecutionStore = testutil.NewMemoryExecutionStore(nil)
+		_, restoreErr := d.restore(context.WithoutCancel(ctx))
+		return flowy.ExecutionEnvelope{}, errors.Join(errCheckpoint, err, restoreErr)
 	}
+	d.rows = next
 	return stored, nil
 }
 
@@ -449,4 +458,21 @@ func TestIntegrationLostReceipt(t *testing.T) {
 func validReplay(r recipe.Result) bool {
 	return r.Err == nil && r.Outcome.ExecutionError == nil && r.Decision == recipe.Continue && r.Model != nil &&
 		r.Outcome.Envelope.Metadata[toolsy.ReplaySourceMetadata] == toolsy.ReplaySourceOperation
+}
+
+func assertNoCheckpoint(t *testing.T, memory *diskCheckpoints) {
+	t.Helper()
+	disk, e := openCheckpoints(t.Context(), memory.path)
+	if e != nil {
+		t.Fatal(e)
+	}
+	for _, store := range []*diskCheckpoints{memory, disk} {
+		if _, loadErr := store.LoadExecution(
+			t.Context(),
+			"run",
+		); !errors.Is(loadErr, flowy.ErrThreadNotFound) ||
+			len(store.rows) != 0 {
+			t.Fatalf("uncommitted rows=%d error=%v", len(store.rows), loadErr)
+		}
+	}
 }

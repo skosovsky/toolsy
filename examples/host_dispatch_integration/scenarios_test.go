@@ -3,6 +3,7 @@
 package integration_test
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -27,8 +28,22 @@ func TestIntegrationDocument(t *testing.T) {
 	lookup := runTurn(
 		t,
 		d,
-		[]prompty.ContentPart{prompty.ToolCallPart{ID: "directory-id", Name: "directory", Args: `{"key":"vendor"}`}},
+		[]prompty.ContentPart{
+			prompty.TextPart{Text: "RAW-MARKER"},
+			prompty.ToolCallPart{ID: "directory-id", Name: "directory", Args: `{"key":"vendor"}`},
+		},
 	)
+	wire, e := prompty.MarshalExecution(
+		&prompty.PromptExecution{Messages: lookup.history},
+		prompty.WirePolicy{State: prompty.StatePreserve},
+	)
+	if e != nil {
+		t.Fatal(e)
+	}
+	data, e := json.Marshal(wire)
+	if e != nil || bytes.Contains(data, []byte("RAW-MARKER")) {
+		t.Fatal("unsafe continuation", e)
+	}
 	invoice := extractInvoice(t, lookup)
 	if invoice.Vendor != "directory-42" || invoice.Amount != 22000 || service.reads != 1 || service.calculations != 0 {
 		t.Fatal(invoice)
@@ -112,7 +127,7 @@ func TestIntegrationBooking(t *testing.T) {
 		t.Fatal(lost, err)
 	}
 	for _, attempt := range []string{"resume-one", "resume-two", "revoked"} {
-		service.resume(t, path, saved, attempt, calls)
+		service.resume(t, path, saved, attempt)
 	}
 	// Assert.
 	if service.reads != 1 || service.applications != 1 || service.notifications != 1 || service.visits != 0 {
@@ -145,13 +160,19 @@ func runTurn(t *testing.T, d *dispatcher, parts []prompty.ContentPart) turnState
 	if err != nil {
 		t.Fatal(err)
 	}
-	return projectTurn(t, response, requests, results)
+	return projectTurn(t, requests, results)
 }
 
-func projectTurn(t *testing.T, response *prompty.Response, requests []request, results []recipe.Result) turnState {
+func projectTurn(t *testing.T, requests []request, results []recipe.Result) turnState {
 	t.Helper()
 	turn := turnState{requests: requests}
-	assistant, err := response.AssistantMessage()
+	// This stateless fixture only persists approved call fields. Omit
+	// adjacent text and provider metadata. The fixture keys are public.
+	safe := make([]prompty.ContentPart, 0, len(requests))
+	for _, r := range requests {
+		safe = append(safe, prompty.ToolCallPart{ID: r.CallID, Name: r.Tool, Args: string(r.Args)})
+	}
+	assistant, err := prompty.NewResponse(safe).AssistantMessage()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -353,7 +374,7 @@ func (s readOnly) Claim(ctx context.Context, c toolsy.OperationClaim) (toolsy.Cl
 	}
 	return toolsy.ClaimResult{Record: r}, nil
 }
-func (b *business) resume(t *testing.T, path, saved, attempt string, calls []prompty.ContentPart) {
+func (b *business) resume(t *testing.T, path, saved, attempt string) {
 	t.Helper()
 	store, err := filejournal.Open(path, 0)
 	if err != nil {
@@ -381,7 +402,7 @@ func (b *business) resume(t *testing.T, path, saved, attempt string, calls []pro
 	if !validReplay(results[1]) {
 		t.Fatal(results)
 	}
-	turn := projectTurn(t, prompty.NewResponse(calls), batch, results)
+	turn := projectTurn(t, batch, results)
 	first := turnReceipt(t, turn, 1, "lookup")
 	second := turnReceipt(t, turn, 2, "consent")
 	if first.Value != "slot-7" || second.Value != b.applicationID || second.Notice != b.notificationID ||

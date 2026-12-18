@@ -96,3 +96,11 @@ execution error or other non-continuing decision. Replace unsafe history before
 persistence or projection. Use exactly one execution path for each item, through
 Activity when durable or through the direct session otherwise. Do not run a
 second scheduler or duplicate the operation journal.
+
+In the optional module replace `Requests(response, mapper)` with
+`Requests(ctx, exec, response, allocate)`. Pass the same scoped execution
+used for the model call. Move business identity allocation to a zero-argument
+function returning a trusted request and error. Requests copies native ID,
+name and arguments after batch admission. Allocation is provisional. Handle
+abandoned reservations when a later allocation or Dispatch preflight fails.
+Current authorization still runs per call, including receipt reads.
