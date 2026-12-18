@@ -169,8 +169,8 @@ func prepareChunkDecoded(c Chunk) (Chunk, any, error) {
 				(!c.IsError && (c.Envelope.Kind != ToolEnvelopeKindResult || c.Envelope.Error != nil))) {
 			return Chunk{}, nil, NewInternalError(&ResultContractError{Kind: "envelope_mismatch", Cause: nil})
 		}
-		c.Envelope = cloneToolEnvelope(c.Envelope)
-	} else if c.Event == EventResult {
+	}
+	if c.Envelope != nil || c.Event == EventResult {
 		envelope := c.ToolEnvelope()
 		c.Envelope = &envelope
 	}

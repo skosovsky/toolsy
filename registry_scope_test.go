@@ -1074,3 +1074,52 @@ func TestDenialEnvelopeCannotOverrideWire(t *testing.T) {
 	require.Equal(t, CodePolicyDenied, got.Code)
 	require.NotErrorIs(t, got, ErrPause)
 }
+
+func TestDenialEnvelopeAgreement(t *testing.T) {
+	// Arrange.
+	c := NewErrorChunkFromErr(NewPolicyDeniedErrorFrom(ErrPause))
+	c.Envelope.Error.Code = CodeTimeout
+	c.Envelope.Error.Retryable = true
+	c.Envelope.Audience = AudienceInternal
+	proxy, err := NewProxyTool("proxy", "proxy", []byte(`{"type":"object"}`),
+		func(_ context.Context, _ *RunEnv, _ []byte, yield func(Chunk) error) error { return yield(c) })
+	require.NoError(t, err)
+	s, err := NewSession(mustBuildRegistry(t, []Tool{proxy}))
+	require.NoError(t, err)
+	call := payRequest("proxy")
+	call.ToolName = "proxy"
+
+	// Act.
+	prepared, err := prepareChunk(c)
+	o, runErr := s.RunCall(t.Context(), call)
+
+	// Assert.
+	require.NoError(t, err)
+	require.Error(t, runErr)
+	require.Equal(t, CodePolicyDenied, o.ExecutionError.Code)
+	for _, e := range []ToolEnvelope{c.ToolEnvelope(), *prepared.Envelope, o.Envelope} {
+		require.Equal(t, AudienceInternal, e.Audience)
+		require.Equal(t, CodePolicyDenied, e.Error.Code)
+		require.False(t, e.Error.Retryable)
+		require.False(t, IsControlError(e.Error))
+		require.NotErrorIs(t, e.Error, ErrPause)
+	}
+	require.Equal(t, CodeTimeout, c.Envelope.Error.Code)
+}
+
+func TestNestedDenialDiagnosticIsNotControl(t *testing.T) {
+	for _, cause := range []error{&PendingApprovalError{}, ErrPause, ErrStreamAborted, context.DeadlineExceeded} {
+		// Arrange.
+		wrapped := NewInternalError(fmt.Errorf("parent: %w", NewPolicyDeniedErrorFrom(cause)))
+
+		// Act.
+		err := wrapHandlerError(wrapped)
+		chunk := NewErrorChunkFromErr(err)
+
+		// Assert.
+		require.ErrorIs(t, err, cause)
+		require.False(t, IsControlError(err))
+		require.Equal(t, CodeInternal, executionErrorFromChunk(chunk).Code)
+		require.NotContains(t, strings.ToLower(ErrorChunkSummaryText(chunk, nil)), "retry")
+	}
+}

@@ -129,7 +129,6 @@ func NewCapabilityDeniedError(toolName string, view RegistryViewSnapshot) *ToolE
 // code. Keep the original error reachable for host diagnostics.
 type decisionCauseError struct{ cause error }
 
-func (*decisionCauseError) policyDecision() {}
 func (c *decisionCauseError) Error() string { return c.cause.Error() }
 func (c *decisionCauseError) Unwrap() error { return c.cause }
 
@@ -140,12 +139,14 @@ func accessDenial(err error) *ToolError {
 	if !ok || te == nil {
 		return nil
 	}
-	// A nested denial does not own an outer handler or journal failure.
-	_, decision := te.Err.(interface{ policyDecision() })
-	if !decision && te.Code != CodePolicyDenied && te.Code != CodeCapabilityDenied {
+	// Keep the outer code. A wrapper cannot turn diagnostics of a nested
+	// rejection into permission to prompt, abort delivery or retry.
+	if requiresOutcomeReconciliation(err) {
 		return nil
 	}
-	if requiresOutcomeReconciliation(err) && !requiresOutcomeReconciliation(te) {
+	_, decision := errors.AsType[*decisionCauseError](err)
+	if !decision && te.Code != CodePolicyDenied && te.Code != CodeCapabilityDenied &&
+		!errors.Is(err, ErrPolicyDenied) && !errors.Is(err, ErrCapabilityDenied) {
 		return nil
 	}
 	return te

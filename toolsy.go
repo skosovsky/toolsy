@@ -158,7 +158,11 @@ type Chunk struct {
 // ToolEnvelope returns a typed delivery envelope for this chunk.
 func (c Chunk) ToolEnvelope() ToolEnvelope {
 	if c.Envelope != nil {
-		return *cloneToolEnvelope(c.Envelope)
+		e := cloneToolEnvelope(c.Envelope)
+		if c.IsError && c.MimeType == MimeTypeToolErrorJSON {
+			e.Error = executionErrorFromChunk(c)
+		}
+		return *e
 	}
 	if c.IsError {
 		return *NewErrorEnvelope(executionErrorFromChunk(c), c.Data, c.MimeType, "", "", nil)

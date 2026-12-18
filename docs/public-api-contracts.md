@@ -199,4 +199,7 @@ use the decision’s safe message or reason without suggesting a retry.
 Only put client-visible information in those fields. Keep diagnostics in
 `Decision.Err`. A matching in-process error envelope retains that cause
 through `WithErrorFormatter`, `RunCall` and terminal streams. JSON alone
-carries the public decision fields without the Go cause.
+carries the public decision fields without the Go cause. For structured
+tool errors, `Chunk.ToolEnvelope()` and `RunCall` use the wire fields if the
+typed error disagrees. An outer `NewInternalError` keeps its own code and
+cannot turn a nested denial into an approval request.

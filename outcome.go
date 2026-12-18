@@ -165,7 +165,7 @@ func accountRunCallResult(outcome *ToolOutcome, terminalBusiness *bool, c Chunk)
 		outcome.Envelope = c.ToolEnvelope()
 		outcome.EmptyResult = false
 		outcome.Effects = nil
-		outcome.ExecutionError = executionErrorFromChunk(c)
+		outcome.ExecutionError = cloneToolError(outcome.Envelope.Error)
 		outcome.Status = OutcomeBusinessError
 		*terminalBusiness = true
 		return
@@ -185,11 +185,10 @@ func executionErrorFromChunk(c Chunk) *ToolError {
 		c = normalizeErrorChunk(c)
 	}
 	if c.MimeType == MimeTypeToolErrorJSON {
-		// Keep local policy provenance across formatter, session and stream
-		// boundaries only when it describes this exact wire result.
+		// Keep a local cause only when the typed error describes this exact
+		// wire result. Otherwise the public fields come from the wire.
 		if e := c.Envelope; e != nil && e.Kind == ToolEnvelopeKindError &&
-			e.MimeType == c.MimeType && bytes.Equal(e.Raw, c.Data) && e.Error != nil &&
-			accessDenial(e.Error) != nil {
+			e.MimeType == c.MimeType && bytes.Equal(e.Raw, c.Data) && e.Error != nil {
 			raw, err := marshalToolErrorWire(e.Error, errorChunkLLMMessage(e.Error, e.Error))
 			if err == nil && bytes.Equal(raw, c.Data) {
 				return cloneToolError(e.Error)

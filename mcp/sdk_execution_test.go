@@ -275,15 +275,32 @@ func TestSDKDeniedAuthorizerDoesNotRequestApproval(t *testing.T) {
 		func(context.Context, *toolsy.RunEnv, struct{}) (string, error) { calls.Add(1); return "paid", nil },
 	)
 	require.NoError(t, err)
-	reg, err := toolsy.NewRegistry(pay)
+	var child *toolsy.Session
+	parent, err := toolsy.NewTool(
+		"parent",
+		"parent",
+		func(ctx context.Context, _ *toolsy.RunEnv, _ struct{}) (string, error) {
+			call := toolsy.ToolCall{ToolName: "pay", Input: toolsy.ToolInput{ArgsJSON: []byte("{}")}}
+			return "", toolsy.NewInternalError(child.Execute(ctx, call, func(toolsy.Chunk) error { return nil }))
+		},
+	)
+	require.NoError(t, err)
+	reg, err := toolsy.NewRegistry(pay, parent)
 	require.NoError(t, err)
 	policy, err := toolsy.NewAuthorizerPolicy(
 		toolsy.AuthorizerFunc(
-			func(context.Context, toolsy.PolicyRequest) error { return &toolsy.PendingApprovalError{} },
+			func(_ context.Context, req toolsy.PolicyRequest) error {
+				if req.Manifest.Name == "pay" {
+					return &toolsy.PendingApprovalError{}
+				}
+				return nil
+			},
 		),
 	)
 	require.NoError(t, err)
 	view, err := reg.View(toolsy.RegistryViewSpec{ToolNames: reg.ToolNames(), Policy: policy, PolicyID: "gate"})
+	require.NoError(t, err)
+	child, err = view.NewSession()
 	require.NoError(t, err)
 	server, err := Export(view, ExportConfig{
 		Names: reg.ToolNames(), Implementation: &sdk.Implementation{Name: "gate", Version: "1"},
@@ -297,8 +314,10 @@ func TestSDKDeniedAuthorizerDoesNotRequestApproval(t *testing.T) {
 	session := authenticatedSDKPair(t, server)
 	// Act.
 	_, err = session.CallTool(t.Context(), &sdk.CallToolParams{Name: "pay", Arguments: json.RawMessage(`{}`)})
+	_, parentErr := session.CallTool(t.Context(), &sdk.CallToolParams{Name: "parent", Arguments: json.RawMessage(`{}`)})
 	// Assert.
 	require.Error(t, err)
+	require.Error(t, parentErr)
 	require.Zero(t, prompts.Load())
 	require.Zero(t, calls.Load())
 }
