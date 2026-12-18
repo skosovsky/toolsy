@@ -450,3 +450,43 @@ func TestMissingActiveStatusIsExecutionFailure(t *testing.T) {
 		require.True(t, port.removed)
 	}
 }
+
+type deadlineBody struct {
+	stream  finalRead
+	stopped chan struct{}
+}
+
+func (b *deadlineBody) Close() error { close(b.stopped); return nil }
+func (b *deadlineBody) Read(p []byte) (int, error) {
+	n, err := b.stream.Read(p)
+	if err != nil {
+		<-b.stopped
+	}
+	return n, err
+}
+
+func TestReadFailsWhileLogDeadlineClosesStream(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		fault := errors.New("transport lost")
+		body := &deadlineBody{
+			stream:  finalRead{data: muxLogs("xx", ""), err: errors.Join(context.DeadlineExceeded, io.EOF, fault)},
+			stopped: make(chan struct{}),
+		}
+		port := &lateLogsClient{body: body}
+		p := DefaultPolicy()
+		p.OutputBytes = 1
+		p.LogTimeout = time.Second
+		sb, err := New(WithClient(port), WithPolicy(p))
+		require.NoError(t, err)
+
+		result, err := sb.Run(t.Context(), exectool.RunRequest{Language: "bash"})
+
+		require.NoError(t, t.Context().Err())
+		require.True(t, port.removed)
+		require.ErrorIs(t, err, exectool.ErrSandboxFailure)
+		require.ErrorIs(t, err, fault)
+		require.ErrorIs(t, err, textprocessor.ErrReadLimitExceeded)
+		require.False(t, logInterrupted(err))
+		require.Empty(t, result.Stdout)
+	})
+}

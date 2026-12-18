@@ -236,6 +236,11 @@ func (s *Sandbox) collectExecution(ctx context.Context, containerID string) (exe
 	outcome := <-finished
 	// Keep the first failure. Cancellation of the sibling operation is secondary.
 	primary := context.Cause(executionCtx)
+	// Closing a stalled stream can deliver a final transport error after
+	// cancellation has already fixed the primary cause.
+	if output.failure != nil && !errors.Is(primary, output.failure) {
+		primary = errors.Join(primary, output.failure)
+	}
 	result, err := sandboxfs.FinalizeOrInterrupt(
 		ctx,
 		primary,
@@ -414,6 +419,7 @@ func (s *Sandbox) stopContainer(id string, pending *client.ContainerWaitResult) 
 
 type transcript struct {
 	stdout, stderr *sandboxfs.CappedBuffer
+	failure        error
 	cleanup        error
 }
 
@@ -433,7 +439,8 @@ func (s *Sandbox) collectContainerLogs(
 	opts.ShowStdout, opts.ShowStderr, opts.Follow = true, true, true
 	logs, err := s.client.ContainerLogs(logsCtx, containerID, opts)
 	if err != nil {
-		fail(collectionFailure(err))
+		output.failure = collectionFailure(err)
+		fail(output.failure)
 		return output
 	}
 	if logs == nil {
@@ -452,8 +459,10 @@ func (s *Sandbox) collectContainerLogs(
 	// A later deadline during Close must not replace a completed read or its error.
 	if logsCtx.Err() != nil {
 		fail(collectionFailure(logsCtx.Err()))
-	} else if demuxErr != nil {
-		fail(fmt.Errorf("%w: demux logs: %w", exectool.ErrSandboxFailure, demuxErr))
+	}
+	if demuxErr != nil {
+		output.failure = fmt.Errorf("%w: demux logs: %w", exectool.ErrSandboxFailure, demuxErr)
+		fail(output.failure)
 	}
 	output.cleanup = closeLogs()
 	return output
