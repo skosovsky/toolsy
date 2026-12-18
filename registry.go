@@ -508,7 +508,7 @@ func normalizeExecutionInterrupt(err error) error {
 		return nil
 	}
 	var streamErr *StreamContractError
-	if requiresOutcomeReconciliation(err) || errors.As(err, &streamErr) {
+	if accessDenial(err) != nil || requiresOutcomeReconciliation(err) || errors.As(err, &streamErr) {
 		return err // contract outcome must not be downgraded to retryable timeout.
 	}
 	if errors.Is(err, context.Canceled) {
@@ -529,12 +529,20 @@ func normalizeExecutionInterrupt(err error) error {
 // Once yield returns false, the iterator must not call yield again (iter contract).
 // Env/session binding: same as [Registry.Execute] (no automatic ValidateRunEnvSession).
 func (r *Registry) ExecuteIter(ctx context.Context, call ToolCall) iter.Seq2[Chunk, error] {
+	return executeIter(ctx, call, r.Execute)
+}
+
+func executeIter(
+	ctx context.Context,
+	call ToolCall,
+	execute func(context.Context, ToolCall, func(Chunk) error) error,
+) iter.Seq2[Chunk, error] {
 	return func(yield func(Chunk, error) bool) {
 		ctxChild, cancel := context.WithCancel(ctx)
 		defer cancel()
 		var consumerStopped bool
 
-		err := r.execute(ctxChild, call, func(c Chunk) error {
+		err := execute(ctxChild, call, func(c Chunk) error {
 			if consumerStopped {
 				return context.Canceled
 			}
@@ -546,7 +554,17 @@ func (r *Registry) ExecuteIter(ctx context.Context, call ToolCall) iter.Seq2[Chu
 			return nil
 		})
 
-		if !consumerStopped && err != nil && (!isContextInterrupt(err) || requiresOutcomeReconciliation(err)) {
+		if consumerStopped || err == nil {
+			return
+		}
+		if accessDenial(err) != nil {
+			if ctx.Err() == nil {
+				var empty Chunk
+				yield(empty, err)
+			}
+			return
+		}
+		if !isContextInterrupt(err) || requiresOutcomeReconciliation(err) {
 			var chunk Chunk
 			yield(chunk, err)
 		}
@@ -602,6 +620,7 @@ func (r *Registry) handleBatchToolError(
 	if execErr == nil {
 		return
 	}
+	denied := accessDenial(execErr) != nil
 	switch {
 	case IsControlError(execErr):
 		suspendMu.Lock()
@@ -609,9 +628,9 @@ func (r *Registry) handleBatchToolError(
 			*suspendErr = execErr
 		}
 		suspendMu.Unlock()
-	case !requiresOutcomeReconciliation(execErr) && errors.Is(execErr, ErrStreamAborted):
+	case !denied && !requiresOutcomeReconciliation(execErr) && errors.Is(execErr, ErrStreamAborted):
 		recordStreamAbort(execErr)
-	case !requiresOutcomeReconciliation(execErr) && isContextInterrupt(execErr):
+	case !denied && !requiresOutcomeReconciliation(execErr) && isContextInterrupt(execErr):
 	default:
 		errChunk := NewErrorChunkFromErr(execErr)
 		prepared, prepErr := prepareChunk(errChunk)

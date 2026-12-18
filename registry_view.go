@@ -177,28 +177,7 @@ func (v *RegistryView) Execute(ctx context.Context, call ToolCall, yield func(Ch
 
 // ExecuteIter runs one view-scoped tool call and returns an iterator over chunks.
 func (v *RegistryView) ExecuteIter(ctx context.Context, call ToolCall) iter.Seq2[Chunk, error] {
-	return func(yield func(Chunk, error) bool) {
-		ctxChild, cancel := context.WithCancel(ctx)
-		defer cancel()
-		var consumerStopped bool
-
-		err := v.Execute(ctxChild, call, func(c Chunk) error {
-			if consumerStopped {
-				return context.Canceled
-			}
-			if !yield(c, nil) {
-				consumerStopped = true
-				cancel()
-				return context.Canceled
-			}
-			return nil
-		})
-
-		if !consumerStopped && err != nil && (!isContextInterrupt(err) || requiresOutcomeReconciliation(err)) {
-			var chunk Chunk
-			yield(chunk, err)
-		}
-	}
+	return executeIter(ctx, call, v.Execute)
 }
 
 // ExecuteBatchStream applies this view's visibility and policy to each parallel call.

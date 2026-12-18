@@ -36,7 +36,7 @@ type authorizerPolicy struct{ authorizer Authorizer }
 
 func (p authorizerPolicy) Decide(ctx context.Context, req PolicyRequest) Decision {
 	if err := p.authorizer.Authorize(ctx, clonePolicyRequest(req)); err != nil {
-		decision := DenyDecision(err.Error())
+		decision := DenyDecision(ErrPolicyDenied.Error())
 		decision.Err = fmt.Errorf("%w: %w", ErrPolicyDenied, err)
 		return decision
 	}

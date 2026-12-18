@@ -118,6 +118,9 @@ func formatToolErrorMessage(te *ToolError) string {
 	if reason == "" {
 		reason = strings.TrimSpace(te.Reason)
 	}
+	if (te.Code == CodePolicyDenied || te.Code == CodeCapabilityDenied) && !te.Retryable {
+		return "Error executing tool: " + sanitizeErrorReason(reason) + ". Access denied."
+	}
 	if ClientCorrectable(te.Code) {
 		if reason == "" {
 			reason = "tool input is invalid"
@@ -182,6 +185,9 @@ func NewErrorChunkFromErr(err error) Chunk {
 }
 
 func toolErrorFromExecutionErr(err error) *ToolError {
+	if denied := accessDenial(err); denied != nil {
+		return denied
+	}
 	if err == nil {
 		return NewInternalError(errors.New("tool execution failed"))
 	}

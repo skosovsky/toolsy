@@ -241,7 +241,7 @@ func WithMaxCalls(n int) SessionOption {
 	}
 }
 
-// WithRunPolicy attaches session-level tool choice constraints enforced before each Execute.
+// WithRunPolicy attaches session-level tool choice constraints for Execute, ExecuteIter and RunCall.
 func WithRunPolicy(p RunPolicy) SessionOption {
 	p = cloneRunPolicy(p)
 	return func(o *sessionOptions) {

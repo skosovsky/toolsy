@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"iter"
 	"strings"
 	"sync"
@@ -807,4 +808,104 @@ func TestViewRejectsSwappedToolNames(t *testing.T) {
 	require.Error(t, resumeErr)
 	require.Error(t, rebindErr)
 	require.NoError(t, RegisterJSONCodec[string](codecs, "late"))
+}
+
+func TestViewPolicyDenialOwnsItsDiagnosticCause(t *testing.T) {
+	for _, cause := range []error{context.DeadlineExceeded, context.Canceled, ErrTimeout, ErrStreamAborted, ErrPause, ErrYield, ErrHalt, ErrHostEvent} {
+		t.Run(cause.Error(), func(t *testing.T) {
+			// Arrange.
+			reg, effects := payRegistry(t)
+			policy := mustAuthorizerPolicy(t, stubAuthorizer{err: cause})
+			view, err := reg.View(RegistryViewSpec{ToolNames: reg.ToolNames(), Policy: policy, PolicyID: "gate"})
+			require.NoError(t, err)
+			session, err := view.NewSession()
+			require.NoError(t, err)
+			calls := []ToolCall{payRequest("one"), payRequest("two")}
+			// Act.
+			single := view.Execute(t.Context(), calls[0], func(Chunk) error { return nil })
+			outcome, runErr := session.RunCall(t.Context(), calls[0])
+			var iterErrors []error
+			for _, seq := range []iter.Seq2[Chunk, error]{view.ExecuteIter(t.Context(), calls[0]), session.ExecuteIter(t.Context(), calls[1])} {
+				for _, iterErr := range seq {
+					iterErrors = append(iterErrors, iterErr)
+				}
+			}
+			var chunks []Chunk
+			batchErr := view.ExecuteBatchStream(
+				t.Context(),
+				calls,
+				func(c Chunk) error { chunks = append(chunks, c); return nil },
+			)
+			// Assert.
+			require.Zero(t, effects.Load())
+			require.ErrorIs(t, single, cause)
+			require.ErrorIs(t, single, ErrPolicyDenied)
+			require.False(t, IsControlError(single))
+			require.ErrorIs(t, runErr, ErrPolicyDenied)
+			require.Equal(t, OutcomeInfrastructureError, outcome.Status)
+			require.Len(t, iterErrors, 2)
+			for _, iterErr := range iterErrors {
+				require.ErrorIs(t, iterErr, ErrPolicyDenied)
+				require.ErrorIs(t, iterErr, cause)
+			}
+			require.NoError(t, batchErr)
+			require.Len(t, chunks, 2)
+			require.ElementsMatch(t, []string{"one", "two"}, []string{chunks[0].CallID, chunks[1].CallID})
+			for _, c := range append(chunks, NewErrorChunkFromErr(single)) {
+				require.True(t, c.IsError)
+				te := executionErrorFromChunk(c)
+				require.Equal(t, CodePolicyDenied, te.Code)
+				require.False(t, te.Retryable)
+			}
+		})
+	}
+}
+
+func TestViewDenialRespectsActualCancellation(t *testing.T) {
+	// Arrange.
+	reg, effects := payRegistry(t)
+	policy := mustAuthorizerPolicy(t, stubAuthorizer{err: context.Canceled})
+	view, err := reg.View(RegistryViewSpec{ToolNames: reg.ToolNames(), Policy: policy, PolicyID: "gate"})
+	require.NoError(t, err)
+	calls := []ToolCall{payRequest("one"), payRequest("two")}
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	delivered := 0
+	yield := func(Chunk) error { delivered++; return errors.New("client closed") }
+	// Act.
+	canceled := view.ExecuteBatchStream(ctx, calls, yield)
+	for range view.ExecuteIter(ctx, calls[0]) {
+		delivered++
+	}
+	aborted := view.ExecuteBatchStream(t.Context(), calls, yield)
+	// Assert.
+	require.ErrorIs(t, canceled, context.Canceled)
+	require.ErrorIs(t, aborted, ErrStreamAborted)
+	require.Equal(t, 1, delivered)
+	require.Zero(t, effects.Load())
+}
+
+func TestAuthorizerBatchKeepsDiagnosticsLocal(t *testing.T) {
+	// Arrange.
+	reg, effects := payRegistry(t)
+	cause := fmt.Errorf("private host detail: %w", context.DeadlineExceeded)
+	policy := mustAuthorizerPolicy(t, stubAuthorizer{err: cause})
+	view, err := reg.View(RegistryViewSpec{ToolNames: reg.ToolNames(), Policy: policy, PolicyID: "gate"})
+	require.NoError(t, err)
+	call := payRequest("private")
+	// Act.
+	single := view.Execute(t.Context(), call, func(Chunk) error { return nil })
+	var chunks []Chunk
+	batchErr := view.ExecuteBatchStream(
+		t.Context(),
+		[]ToolCall{call},
+		func(c Chunk) error { chunks = append(chunks, c); return nil },
+	)
+	// Assert.
+	require.ErrorIs(t, single, cause)
+	require.NoError(t, batchErr)
+	require.Zero(t, effects.Load())
+	require.Len(t, chunks, 1)
+	require.NotContains(t, string(chunks[0].Data), "private host detail")
+	require.NotContains(t, string(chunks[0].Data), "Retry later")
 }

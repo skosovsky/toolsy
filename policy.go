@@ -125,6 +125,19 @@ func NewCapabilityDeniedError(toolName string, view RegistryViewSnapshot) *ToolE
 	}
 }
 
+// An authorization failure can wrap a local timeout, cancellation or
+// control sentinel for diagnostics. Only the outer decision owns delivery.
+func accessDenial(err error) *ToolError {
+	te, ok := AsToolError(err)
+	if !ok || te == nil || (te.Code != CodePolicyDenied && te.Code != CodeCapabilityDenied) {
+		return nil
+	}
+	if requiresOutcomeReconciliation(err) && !requiresOutcomeReconciliation(te) {
+		return nil
+	}
+	return te
+}
+
 func decisionError(d Decision) error {
 	if d.Allow {
 		return nil

@@ -6,12 +6,13 @@ import (
 )
 
 // RunPolicy describes session-level catalog requirements and call selection.
-// Enforcement is applied only by [Session.Execute], not by [Registry.Execute].
+// [Session.Execute], [Session.ExecuteIter] and [Session.RunCall] enforce selection.
+// Direct registry and view calls use their own authority even with [NewRunEnv].
 // Use [Registry.View] for static capability scoping at registry level.
 //
 // Semantics:
-//   - ForcedTool: every Execute must target this tool name.
-//   - AllowedTools: when non-empty, Execute tool name must be in this whitelist.
+//   - ForcedTool: every session call must target this tool name.
+//   - AllowedTools: when non-empty, the requested tool name must be in this whitelist.
 //     An empty list adds no filter. Revoke all tools with an empty view.
 //   - CatalogRequiredTools: these names must exist in the visible session catalog
 //     at construction; this does not require calling them or restrict call selection.

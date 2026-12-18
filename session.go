@@ -159,26 +159,5 @@ func enforceRunPolicy(p RunPolicy, call ToolCall) error {
 
 // ExecuteIter runs one tool call and returns an iterator over (Chunk, error) pairs.
 func (s *Session) ExecuteIter(ctx context.Context, call ToolCall) iter.Seq2[Chunk, error] {
-	return func(yield func(Chunk, error) bool) {
-		ctxChild, cancel := context.WithCancel(ctx)
-		defer cancel()
-		var consumerStopped bool
-
-		err := s.Execute(ctxChild, call, func(c Chunk) error {
-			if consumerStopped {
-				return context.Canceled
-			}
-			if !yield(c, nil) {
-				consumerStopped = true
-				cancel()
-				return context.Canceled
-			}
-			return nil
-		})
-
-		if !consumerStopped && err != nil && (!isContextInterrupt(err) || requiresOutcomeReconciliation(err)) {
-			var chunk Chunk
-			yield(chunk, err)
-		}
-	}
+	return executeIter(ctx, call, s.Execute)
 }

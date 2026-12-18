@@ -182,3 +182,12 @@ local types with the same name, or a layout change under an existing name.
 Supply `WithStateSlotSchemaID` for persisted slots and change it on every
 incompatible change to the encoding or meaning of a value. Test the old
 checkpoint against the new schema before reopening writers.
+
+`Session.Execute`, `Session.ExecuteIter` and `Session.RunCall` share run
+policy and attempt accounting. A local failure of the authorizer installed
+with `NewAuthorizerPolicy` produces a nonretryable `POLICY_DENIED`. Its
+underlying cause remains available through `errors.Is` in Go. The adapter
+uses a generic wire reason. With a live caller, a timeout, control sentinel
+or stream abort inside that cause cannot suppress the iterator error or
+replace a batch denial with a control signal. Caller cancellation and
+consumer abort still interrupt delivery.
