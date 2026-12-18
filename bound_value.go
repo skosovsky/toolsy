@@ -22,7 +22,7 @@ func validateBoundValue[T any](bound ValidatedArgs[T]) error {
 	if err := decoder.Decode(&decoded); err != nil {
 		return wrapArgValidatorError(err)
 	}
-	if !sameBoundValue(reflect.ValueOf(bound.Value), reflect.ValueOf(decoded), 0) {
+	if !sameBoundValue(reflect.ValueOf(bound.Value), reflect.ValueOf(decoded), 0, false) {
 		return NewValidationError("args binder value disagrees with final JSON", "args")
 	}
 	return nil
@@ -30,7 +30,7 @@ func validateBoundValue[T any](bound ValidatedArgs[T]) error {
 
 // Private proof fields are host-owned. Check every exported field, including
 // JSON-ignored fields. Reject unrepresentable graphs instead of guessing.
-func sameBoundValue(a, b reflect.Value, depth int) bool {
+func sameBoundValue(a, b reflect.Value, depth int, exact bool) bool {
 	if !a.IsValid() || !b.IsValid() {
 		return a.IsValid() == b.IsValid()
 	}
@@ -39,11 +39,11 @@ func sameBoundValue(a, b reflect.Value, depth int) bool {
 	}
 	switch a.Kind() {
 	case reflect.Interface, reflect.Pointer:
-		return sameBoundValue(a.Elem(), b.Elem(), depth+1)
+		return sameBoundValue(a.Elem(), b.Elem(), depth+1, exact)
 	case reflect.Struct:
-		return sameBoundFields(a, b, depth)
+		return sameBoundFields(a, b, depth, exact)
 	case reflect.Map:
-		return sameBoundMap(a, b, depth)
+		return sameBoundMap(a, b, depth, exact)
 	case reflect.Slice:
 		if a.IsNil() != b.IsNil() {
 			return false
@@ -54,45 +54,39 @@ func sameBoundValue(a, b reflect.Value, depth int) bool {
 			return false
 		}
 		for i := range a.Len() {
-			if !sameBoundValue(a.Index(i), b.Index(i), depth+1) {
+			if !sameBoundValue(a.Index(i), b.Index(i), depth+1, exact) {
 				return false
 			}
 		}
 		return true
 	case reflect.Float32, reflect.Float64:
 		return math.Float64bits(a.Float()) == math.Float64bits(b.Float())
+	case reflect.Complex64, reflect.Complex128:
+		x, y := a.Complex(), b.Complex()
+		return math.Float64bits(real(x)) == math.Float64bits(real(y)) &&
+			math.Float64bits(imag(x)) == math.Float64bits(imag(y))
+	case reflect.Func:
+		return a.IsNil() && b.IsNil()
 	case reflect.Invalid, reflect.Bool, reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64,
 		reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64, reflect.Uintptr,
-		reflect.Complex64, reflect.Complex128, reflect.Chan, reflect.Func, reflect.String, reflect.UnsafePointer:
-		return reflect.DeepEqual(a.Interface(), b.Interface())
+		reflect.Chan, reflect.String, reflect.UnsafePointer:
+		return a.Equal(b)
 	default:
 		return false
 	}
 }
 
-func sameBoundFields(a, b reflect.Value, depth int) bool {
-	// A public field with a custom codec may store its entire public
-	// representation privately (for example time.Time).
-	if hasInputCodec(a.Type()) && a.CanInterface() && !reflect.DeepEqual(a.Interface(), b.Interface()) {
-		return false
-	}
+func sameBoundFields(a, b reflect.Value, depth int, exact bool) bool {
+	// Codec-backed values can store the entire public representation in
+	// private fields. Compare it recursively, including the sign of zero.
+	exact = exact || hasInputCodec(a.Type())
 	for i := range a.NumField() {
 		f := a.Type().Field(i)
-		if f.IsExported() {
-			if !sameBoundValue(a.Field(i), b.Field(i), depth+1) {
-				return false
-			}
-		} else if f.Anonymous && !sameBoundValue(copiedEmbedding(a, i), copiedEmbedding(b, i), depth+1) {
+		if (exact || f.IsExported() || f.Anonymous) && !sameBoundValue(a.Field(i), b.Field(i), depth+1, exact) {
 			return false
 		}
 	}
 	return true
-}
-
-func copiedEmbedding(v reflect.Value, index int) reflect.Value {
-	out := reflect.New(v.Type()).Elem()
-	out.Set(v)
-	return ownedEmbedding(out.Field(index))
 }
 
 func hasInputCodec(t reflect.Type) bool {
@@ -103,15 +97,38 @@ func hasInputCodec(t reflect.Type) bool {
 		ptr.Implements(reflect.TypeFor[encoding.TextMarshaler]())
 }
 
-func sameBoundMap(a, b reflect.Value, depth int) bool {
+func sameBoundMap(a, b reflect.Value, depth int, exact bool) bool {
 	if a.IsNil() != b.IsNil() || a.Len() != b.Len() {
 		return false
 	}
+	// MapIndex alone cannot distinguish +0 from -0. For composite or
+	// floating-point keys, compare the actual stored keys as well. String
+	// and integer keys already have exact equality.
+	var keys map[any]reflect.Value
+	if !exactLookupKey(a.Type().Key().Kind()) {
+		keys = make(map[any]reflect.Value, b.Len())
+		entries := b.MapRange()
+		for entries.Next() {
+			k := entries.Key()
+			if !k.CanInterface() {
+				return false
+			}
+			keys[k.Interface()] = k
+		}
+	}
 	entries := a.MapRange()
 	for entries.Next() {
-		if !sameBoundValue(entries.Value(), b.MapIndex(entries.Key()), depth+1) {
+		k := entries.Key()
+		if keys != nil && (!k.CanInterface() || !sameBoundValue(k, keys[k.Interface()], depth+1, true)) {
+			return false
+		}
+		if !sameBoundValue(entries.Value(), b.MapIndex(k), depth+1, exact) {
 			return false
 		}
 	}
 	return true
+}
+
+func exactLookupKey(k reflect.Kind) bool {
+	return k == reflect.String || k == reflect.Bool || k >= reflect.Int && k <= reflect.Uintptr
 }

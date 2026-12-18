@@ -577,3 +577,72 @@ func TestWithTracing_NestedAsyncTool_FailsRegistryBuild(t *testing.T) {
 	assert.Contains(t, err.Error(), "multiple AsAsyncTool layers")
 	assert.Contains(t, err.Error(), "nested_otel_base")
 }
+
+type observedProfile struct{ input string }
+
+func (p *observedProfile) ExecutePrepared(
+	_ context.Context,
+	c toolsy.PreparedCall,
+	invoke toolsy.InvocationHandler,
+	yield func(toolsy.Chunk) error,
+) error {
+	p.input = string(c.Input.ArgsJSON)
+	return invoke(yield)
+}
+func TestTracingPreparedExecution(t *testing.T) {
+	// Arrange.
+	var calls int
+	base, err := toolsy.NewTool(
+		"observed",
+		"observed",
+		func(context.Context, *toolsy.RunEnv, struct{}) (string, error) { calls++; return "ok", nil },
+	)
+	require.NoError(t, err)
+	profile := &observedProfile{}
+	build := func(tool toolsy.Tool) (*toolsy.Registry, error) {
+		return toolsy.NewRegistryBuilder(toolsy.WithExecutionProfile(profile)).Use(WithTracing()).Add(tool).Build()
+	}
+	// Act.
+	_, unsupported := build(&stubTool{manifest: base.Manifest()})
+	reg, err := build(base)
+	require.NoError(t, err)
+	const raw = `{ }`
+	err = reg.Execute(
+		t.Context(),
+		toolsy.ToolCall{ToolName: "observed", Input: toolsy.ToolInput{ArgsJSON: []byte(raw)}},
+		func(toolsy.Chunk) error { return nil },
+	)
+	// Assert.
+	require.ErrorContains(t, unsupported, "no prepared execution boundary")
+	require.NoError(t, err)
+	require.Equal(t, raw, profile.input)
+	require.Equal(t, 1, calls)
+}
+
+func TestTracingInputAdmission(t *testing.T) {
+	// Arrange.
+	tp, rec := newSpanRecorder()
+	traceTool := WithTracing(WithTracerProvider(tp))
+	base, err := toolsy.NewTypedTool(toolsy.TypedToolSpec[toolsy.NoSubject, toolsy.NoScope, struct{}, string, string]{
+		Name: "validate",
+		Handler: func(context.Context, toolsy.TypedCallContext[toolsy.NoSubject, toolsy.NoScope], *toolsy.RunEnv, toolsy.ValidatedArgs[struct{}]) (toolsy.ToolResult[string, string], error) {
+			t.Fatal("admission dispatched")
+			return toolsy.NewToolResult[string, string](""), nil
+		},
+	})
+	require.NoError(t, err)
+	input := toolsy.ToolInput{ArgsJSON: []byte("{ }")}
+	// Act.
+	accepted, err := toolsy.AdmitInput(t.Context(), traceTool(base), toolsy.CallContext{}, input)
+	_, unsupported := toolsy.AdmitInput(
+		t.Context(),
+		traceTool(&stubTool{manifest: base.Manifest()}),
+		toolsy.CallContext{},
+		input,
+	)
+	// Assert.
+	require.NoError(t, err)
+	require.Equal(t, input.ArgsJSON, accepted.ArgsJSON)
+	require.ErrorIs(t, unsupported, toolsy.ErrInputAdmissionUnsupported)
+	require.Empty(t, rec.Ended())
+}

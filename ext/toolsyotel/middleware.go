@@ -49,6 +49,22 @@ func (t *tracingTool) UnwrapNext() toolsy.Tool {
 	return t.next
 }
 
+// SupportsPreparedExecution propagates the capability without introducing
+// a second execution boundary or bypassing an opaque wrapper.
+func (t *tracingTool) SupportsPreparedExecution() bool {
+	next, ok := t.next.(toolsy.PreparedExecutionTool)
+	return ok && next.SupportsPreparedExecution()
+}
+
+// AdmitInput delegates validation without tracing a dispatch that did not occur.
+func (t *tracingTool) AdmitInput(
+	ctx context.Context,
+	call toolsy.CallContext,
+	input toolsy.ToolInput,
+) (toolsy.ToolInput, error) {
+	return toolsy.AdmitInput(ctx, t.next, call, input)
+}
+
 var _ toolsy.ChainUnwrapper = (*tracingTool)(nil)
 
 type softErrorState struct {

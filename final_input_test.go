@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math"
 	"strconv"
 	"testing"
 	"time"
@@ -907,4 +908,41 @@ func TestFinalAsyncSubject(t *testing.T) {
 	}
 	require.Equal(t, "one", checked)
 	require.Equal(t, checked, seen)
+}
+
+type signedKey float64
+
+func (k *signedKey) UnmarshalText(raw []byte) error {
+	n, err := strconv.ParseFloat(string(raw), 64)
+	*k = signedKey(n)
+	return err
+}
+
+type signedAmount struct{ value float64 }
+
+func (s *signedAmount) UnmarshalJSON(raw []byte) error { return json.Unmarshal(raw, &s.value) }
+func (s signedAmount) MarshalJSON() ([]byte, error)    { return json.Marshal(s.value) }
+
+func TestFinalSignedZero(t *testing.T) {
+	// Arrange.
+	type action struct {
+		Amount signedAmount         `json:"amount"`
+		Deltas map[signedKey]string `json:"deltas"`
+	}
+	raw := []byte(`{"amount":0,"deltas":{"0":"A"}}`)
+	neg := math.Copysign(0, -1)
+	check := func(n, key float64) error {
+		return validateBoundValue(
+			ValidatedArgs[action]{
+				Raw:   raw,
+				Value: action{Amount: signedAmount{value: n}, Deltas: map[signedKey]string{signedKey(key): "A"}},
+			},
+		)
+	}
+	// Act.
+	same, wrongKey, wrongCodec := check(0, 0), check(0, neg), check(neg, 0)
+	// Assert.
+	require.NoError(t, same)
+	require.Error(t, wrongKey)
+	require.Error(t, wrongCodec)
 }

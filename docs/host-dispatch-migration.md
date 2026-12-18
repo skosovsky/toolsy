@@ -1,6 +1,8 @@
 # Migrating host glue to full dispatch
 
-Public function signatures remain unchanged. Fresh built-in producers now reject
+The `recipe.Profile` identity callback now includes activity. Custom tools must
+remove the Go-value parameter from `ExecutePrepared` as described in the
+[prepared execution contract](execution-contract.md). Fresh built-in producers reject
 `toolsy.replay_source` in envelope metadata: remove that key from handler results.
 Only execution profiles may attach replay provenance. `Chunk` now has a private
 invocation-local replay snapshot; replace positional `Chunk{...}` literals with

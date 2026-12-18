@@ -42,6 +42,9 @@ itself if encoding/json cannot allocate them. Map keys retain their identity
 and must be immutable. Keep host resources outside mutable argument data.
 For structs with custom JSON or text codecs, the decoded representation
 must also match private state (for example the instant in time.Time).
+The sign of floating-point zero matters in codec representations and map
+keys too. Use a DTO when the decoded representation cannot be compared
+unambiguously. Tracing forwards the prepared capability of its wrapped tool.
 
 A host supplying private proof fields must keep them immutable and bind any
 action-relevant private state, argument metadata, call metadata, credential

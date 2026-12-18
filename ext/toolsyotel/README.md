@@ -101,7 +101,10 @@ See [task41 migration](../../docs/migration-task41.md).
 
 If wrapping tools manually before `RegistryBuilder.Add`, implement
 `toolsy.ChainUnwrapper.UnwrapNext()` so Build can detect invalid nested async
-chains. `tracingTool` does so; prefer `Use(WithTracing(...)).Add(...)` for async tools.
+chains. Tracing delegates input admission without a dispatch span. It forwards
+`SupportsPreparedExecution` only when the wrapped tool supports the prepared
+boundary. A protected registry rejects opaque tools even under tracing.
+Prefer `Use(WithTracing(...)).Add(...)` for async tools.
 
 ## Conversation observability
 
