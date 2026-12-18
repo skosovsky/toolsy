@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/require"
 
@@ -142,4 +143,46 @@ func TestMapCreateTaskReadError_InterruptInChainOverReadLimit(t *testing.T) {
 	err := mapCreateTaskReadError(context.Background(), composite, 1024)
 	require.Error(t, err)
 	require.ErrorIs(t, err, context.Canceled)
+}
+
+func TestRESTBodyLimitScope(t *testing.T) {
+	for _, mode := range []string{"create", "reject", "cancel"} {
+		t.Run(mode, func(t *testing.T) {
+			// Arrange. The response headers and first bytes decide the outcome.
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if mode == "reject" {
+					w.WriteHeader(http.StatusForbidden)
+				}
+				_, _ = w.Write([]byte("{}"))
+				_ = http.NewResponseController(w).Flush()
+				<-r.Context().Done()
+			}))
+			defer server.Close()
+			client := mustClient(t, server.URL, WithAllowPrivateIPs(true), WithMaxResponseBody(1))
+			ctx, cancel := context.WithTimeout(t.Context(), time.Second)
+			defer cancel()
+			// Act.
+			var err error
+			if mode == "cancel" {
+				err = client.CancelTask(ctx, "t", "")
+			} else {
+				_, err = client.CreateTask(ctx, []byte("{}"), "")
+			}
+			// Assert.
+			require.NoError(t, ctx.Err())
+			switch mode {
+			case "cancel":
+				require.NoError(t, err)
+			case "create":
+				te, ok := toolsy.AsToolError(err)
+				require.True(t, ok)
+				require.Equal(t, toolsy.CodeValidationFailed, te.Code)
+			default:
+				var remote *RemoteOutcomeError
+				require.ErrorAs(t, err, &remote)
+				require.Equal(t, OutcomeUnknown, remote.Outcome)
+				require.ErrorContains(t, remote.Cause, "status 403")
+			}
+		})
+	}
 }

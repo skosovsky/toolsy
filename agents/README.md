@@ -26,7 +26,13 @@ Local cancellation and timeout retain `errors.Is` semantics and do not claim tha
 
 ## Bounded observations
 
-`WithMaxResponseBody` caps REST responses (default 4 MiB). `WithMaxSSEStreamBytes` caps physical bytes read for **one logical stream across every connection** (default `httptool.DefaultMaxSSEStreamBytes`). Duplicates, comments and replayed bytes count. The reader never resets its remaining budget on reconnect. AsTool keeps the typed outcome/reference when mapping read-limit errors to tool validation errors.
+`WithMaxResponseBody` limits the accepted 2xx CreateTask payload (default 4 MiB).
+The reader can consume an extra byte to detect overflow. CancelTask and
+non-success responses use only the HTTP status. The client closes these bodies
+without waiting for EOF. Transport buffering and background draining for
+connection reuse are independent of this application limit.
+
+`WithMaxSSEStreamBytes` caps response body bytes read by the SSE reader for **one logical stream across every connection** (default `httptool.DefaultMaxSSEStreamBytes`). Duplicates, comments and replayed bytes count. The reader never resets its remaining budget on reconnect. AsTool keeps the typed outcome/reference when mapping read-limit errors to tool validation errors.
 
 `WithStreamPolicy(agents.StreamPolicy{...})` configures reconnect count, backoff, timeout and event size. The independent cumulative limit from WithMaxSSEStreamBytes still applies. AsTool reports the exceeded limit for either a single event or the full stream. It renders output and artifacts together as UTF-8 text capped at 256 KiB including the truncation suffix. `DefaultStreamPolicy()` allows two reconnects with a one-second backoff, a five-minute total deadline and a 1 MiB event limit. Zero reconnects disables resume; zero backoff is allowed. Timeout and event size must be positive; event size cannot exceed the supported 16 MiB ceiling. Invalid policy fails before creation. The earlier host deadline takes precedence, including while idle or backing off; the HTTP request context owns body interruption.
 

@@ -48,7 +48,9 @@ func WithHTTPSettings(settings httptool.ClientSettings) func(*ClientOptions) {
 	return func(o *ClientOptions) { o.HTTPSettings = settings }
 }
 
-// WithMaxResponseBody sets the maximum REST response body size in bytes (default 4 MiB).
+// WithMaxResponseBody limits the accepted 2xx CreateTask payload (default 4 MiB).
+// CancelTask and non-success responses use the HTTP status alone. Transport
+// buffering and connection cleanup are independent of the payload limit.
 func WithMaxResponseBody(n int) func(*ClientOptions) {
 	return func(o *ClientOptions) {
 		o.maxResponseBytes = n
@@ -150,11 +152,11 @@ func (c *Client) CreateTask(ctx context.Context, args json.RawMessage, authHeade
 		req.Header.Set("Authorization", authHeader)
 	}
 	// #nosec G704 -- baseURL is from caller config; caller is responsible for trust.
-	resp, err := c.httpClient().Do(req) //nolint:bodyclose // closed via httptool.CloseResponseBody
+	resp, err := c.httpClient().Do(req)
 	if err != nil {
 		return nil, createOutcomeError(ctx, fmt.Errorf("agents: create task: %w", err))
 	}
-	defer httptool.CloseResponseBody(ctx, resp.Body)
+	defer func() { _ = resp.Body.Close() }()
 	if !httptool.IsSuccessStatus(resp.StatusCode) {
 		return nil, createOutcomeError(ctx, fmt.Errorf("agents: create task: status %d", resp.StatusCode))
 	}
@@ -199,11 +201,11 @@ func (c *Client) CancelTask(ctx context.Context, taskID string, authHeader strin
 		req.Header.Set("Authorization", authHeader)
 	}
 	// #nosec G704 -- baseURL is from caller config; caller is responsible for trust.
-	resp, err := c.httpClient().Do(req) //nolint:bodyclose // closed via httptool.CloseResponseBody
+	resp, err := c.httpClient().Do(req)
 	if err != nil {
 		return fmt.Errorf("agents: cancel task: %w", err)
 	}
-	defer httptool.CloseResponseBody(ctx, resp.Body)
+	defer func() { _ = resp.Body.Close() }()
 	if !httptool.IsSuccessStatus(resp.StatusCode) {
 		return fmt.Errorf("agents: cancel task: status %d", resp.StatusCode)
 	}
