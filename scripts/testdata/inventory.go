@@ -116,9 +116,23 @@ func reservedProfile(name string) string {
 	return ""
 }
 
+func target(name string) string {
+	if p := reservedProfile(name); p != "" {
+		return p
+	}
+	switch {
+	case strings.HasPrefix(name, "Benchmark"):
+		return "bench"
+	case strings.HasPrefix(name, "Fuzz"):
+		return "fuzz"
+	default:
+		return "test"
+	}
+}
+
 // A reserved test must be unreachable without its tag and discoverable
 // with that tag alone. Other tests must not disappear behind extra tags.
-func missed(file, profile string, fixed map[string]bool, reserved, selected bool) bool {
+func missed(file, profile string, fixed map[string]bool, expected, selected bool) bool {
 	src, err := parser.ParseFile(token.NewFileSet(), file, nil, parser.PackageClauseOnly|parser.ParseComments)
 	if err != nil {
 		panic(err)
@@ -141,7 +155,7 @@ func missed(file, profile string, fixed map[string]bool, reserved, selected bool
 			})
 		}
 	}
-	if !reserved && !unique[profile] {
+	if !expected && !unique[profile] {
 		return false
 	}
 	delete(unique, profile)
@@ -166,7 +180,7 @@ func missed(file, profile string, fixed map[string]bool, reserved, selected bool
 			panic(err)
 		}
 		if without {
-			if reserved {
+			if expected {
 				return true
 			}
 			continue
@@ -183,7 +197,7 @@ func missed(file, profile string, fixed map[string]bool, reserved, selected bool
 	return false
 }
 
-func checkHidden(active map[string]string, tag string) {
+func checkHidden(active map[string]string, profile string) {
 	root, err := os.Getwd()
 	if err != nil {
 		panic(err)
@@ -213,13 +227,15 @@ func checkHidden(active map[string]string, tag string) {
 		}
 		_, selected := active[file]
 		names := declarations(file)
-		reserved := false
+		expected, exclusive := false, false
 		for _, name := range names {
-			if reservedProfile(name) == tag {
-				reserved = true
+			if target(name) == profile {
+				expected = true
+				exclusive = reservedProfile(name) != ""
+				break
 			}
 		}
-		if len(names) > 0 && (!selected || reserved) && missed(file, tag, fixed, reserved, selected) {
+		if len(names) > 0 && (!selected || exclusive) && missed(file, profile, fixed, expected, selected) {
 			return fmt.Errorf("unselected tagged suite in %s: %v", file, names)
 		}
 		return nil
@@ -236,8 +252,8 @@ func main() {
 	ordinary := active
 	if tag != "" {
 		ordinary = files("")
-		checkHidden(active, tag)
 	}
+	checkHidden(active, os.Args[3])
 	for file, pkg := range active {
 		_, common := ordinary[file]
 		for _, name := range declarations(file) {

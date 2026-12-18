@@ -7,6 +7,7 @@ values for commit.gpgSign, tag.gpgSign and push.gpgSign to the existing
 GIT_CONFIG_COUNT pairs. Commits, lightweight tags and pushes are unsigned.
 A single origin for github.com/skosovsky/toolsy is required. The canonical
 SSH spelling maps to HTTPS in memory. Local bare paths are for tests only.
+The URL must not double as a configured remote name in either checkout.
 Rewrites, multiple destinations and changes during recovery block delivery.
 
 ## Source acceptance

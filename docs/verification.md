@@ -25,6 +25,9 @@ with that tag alone on each applicable platform. Make checks this before
 running test bodies, including ordinary tests and coverage. It then compares
 Go test discovery against declarations in the selected source files. An unsupported verification tag combination such as
 `integration && !race` fails discovery on platforms where the test applies.
+Discovery also checks that benchmarks, fuzz functions and ordinary tests
+are reachable in their respective profiles. For example, a benchmark that
+requires the race detector blocks `make bench` until it can run in that profile.
 A failed or partial module scan stops Make. Candidate checks compare each
 invocation with the release module list.
 Use the same convention for new tests; each profile runs directly through Go too:

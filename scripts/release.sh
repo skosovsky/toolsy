@@ -83,8 +83,15 @@ check_url() {
   python3 - "$dir" "$url" <<'CHECK' || fail 'cannot verify push URL rewrite'
 import os, subprocess, sys
 cmd = ["git", "-c", "commit.gpgSign=false", "-c", "tag.gpgSign=false", "-c", "push.gpgSign=false",
-       "-C", sys.argv[1], "config", "-z", "--get-regexp", r"^url\..*\.pushinsteadof$"]
-rules = subprocess.run(cmd, stdout=subprocess.PIPE)
+       "-C", sys.argv[1], "config", "-z"]
+# An explicit URL is still interpreted as a remote name if configured.
+names = subprocess.run([*cmd, "--name-only", "--get-regexp", r"^remote\."], stdout=subprocess.PIPE)
+if names.returncode not in (0, 1):
+    sys.exit("cannot list remote names")
+for key in names.stdout.split(b"\0"):
+    if key.removeprefix(b"remote.").rpartition(b".")[0] == os.fsencode(sys.argv[2]):
+        sys.exit("URL shadows a remote name")
+rules = subprocess.run([*cmd, "--get-regexp", r"^url\..*\.pushinsteadof$"], stdout=subprocess.PIPE)
 if rules.returncode not in (0, 1):
     sys.exit("cannot read URL rules")
 for record in rules.stdout.split(b"\0"):

@@ -40,7 +40,7 @@ def run(profile):
     flags = ["-race"] if prefix or profile == "test" else []
     helper = Path(__file__).parent / "testdata" / "inventory.go"
     declarations = subprocess.check_output(["go", "run", str(helper), profile if tags else "",
-                                           "race" if flags else "normal"], text=True)
+                                           "race" if flags else "normal", profile], text=True)
     tests = discover(tags + flags)
     patterns = {"bench": "Benchmark", "fuzz": "Fuzz"}
     pattern = prefix or patterns.get(profile, ("Test", "Example", "Fuzz"))

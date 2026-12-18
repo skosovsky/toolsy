@@ -135,6 +135,22 @@ func TestE2EReleaseUnsignedBreak(t *testing.T) {
 	checkout := filepath.Join(record, "checkout")
 	other := filepath.Join(t.TempDir(), "other repo.git")
 	command(t, f.repo, nil, "git", "init", "--bare", other)
+	for _, dir := range []string{f.repo, checkout} {
+		t.Run("remote-name-"+filepath.Base(dir), func(t *testing.T) {
+			// Arrange: an explicit Git destination can also be a configured remote name.
+			section := "remote." + f.remote
+			command(t, dir, nil, "git", "config", section+".url", f.remote)
+			command(t, dir, nil, "git", "config", section+".pushurl", other)
+			defer command(t, dir, nil, "git", "config", "--remove-section", section)
+			// Act.
+			reply, failure := f.invoke(t, "resume")
+			// Assert.
+			if failure == nil || !strings.Contains(reply, "URL shadows a remote name") ||
+				command(t, f.repo, nil, "git", "ls-remote", "--refs", other) != "" {
+				t.Fatalf("ambiguous remote: %v %s", failure, reply)
+			}
+		})
+	}
 	rule := "url." + other + ".pushInsteadOf"
 	command(t, checkout, nil, "git", "config", rule, f.remote)
 	if out, err = f.invoke(t, "resume"); err == nil || !strings.Contains(out, "rewrite") {

@@ -451,3 +451,28 @@ func TestMakeIsolatesProfileTests(t *testing.T) {
 		})
 	}
 }
+
+func TestMakeChecksHiddenFunctionsByKind(t *testing.T) {
+	for _, tc := range []struct{ target, tag, fn string }{
+		{"bench", "race", "BenchmarkRequired(b *testing.B)"},
+		{"bench", "bench", "BenchmarkRequired(b *testing.B)"},
+		{"fuzz", "provider", "FuzzRequired(f *testing.F)"},
+		{"test", "provider", "TestRequired(t *testing.T)"},
+	} {
+		t.Run(tc.target+"-"+tc.tag, func(t *testing.T) {
+			// Arrange.
+			root := makeFixture(t)
+			write(t, filepath.Join(root, "main.go"), []byte("package fixture\n"))
+			code := "//go:build " + tc.tag + "\n\npackage fixture\nimport \"testing\"\nfunc " + tc.fn + " {}\n"
+			write(t, filepath.Join(root, "hidden_test.go"), []byte(code))
+			cmd := exec.CommandContext(t.Context(), "make", tc.target)
+			cmd.Dir = root
+			// Act.
+			out, err := cmd.CombinedOutput()
+			// Assert.
+			if err == nil || !strings.Contains(string(out), "unselected tagged suite") {
+				t.Fatalf("lost test declaration: %v %s", err, out)
+			}
+		})
+	}
+}
