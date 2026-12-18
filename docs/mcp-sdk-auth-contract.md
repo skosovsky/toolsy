@@ -1,10 +1,6 @@
 # SDK auth composition contract (PKG-01–PKG-08)
 
-This addendum expands the reviewed migration scope from 40 to 48 requirements.
-Previous adapter-code verdicts do not certify this addendum. The official release
-list and Go @latest were rechecked on 2026-10-11: published v1.8.0 remains pinned.
-HEAD remains 4f7eae6cc2393da259cf30a5535bef12c93d6e2c; existing core consumers are
-unchanged, optional MCP examples/consumer fixtures require the new SDK API.
+The original v1.8.0 audit is historical. The following boundaries apply to v1.9.1.
 
 | Package | Owner / use | Required executable evidence |
 |---|---|---|
@@ -55,17 +51,32 @@ module checks, then independent completeness and auth/identity correctness revie
 on one new snapshot. Existing numeric/raw/lifecycle limitations and upgrade steps
 remain in the module README; newly observed auth gaps require the same evidence.
 
-Pinned v1.8.0 connection closure can drop a typed OAuth cancellation cause while
-retaining ErrConnectionClosed and textual detail (SDK-only
-TestCharacterizationOAuthClosureCauseCollapse). Host tracks callback/context
-cancellation explicitly; adapter cannot restore a cause lost before its boundary.
-No separate upstream issue was confirmed; recheck on official release upgrades.
-
+The historical v1.8.0 OAuth cancellation loss was rechecked. With v1.9.1,
+TestCharacterizationOAuthClosurePreservesCause finds both ErrConnectionClosed
+and context.Canceled after cancellation during an established session.
+Track the host context separately, including during Connect.
 
 Outbound structured errors require a host-approved ExportConfig.ErrorMapper if
 Data must be published. Its SDK public *jsonrpc.Error is copied/bounded and sent
 top-level; nil preserves default safe wrapping. Code/outer message survive default
-wrapping but SDK v1.8.0 drops wrapped Data (public SDK-only characterization).
+wrapping but SDK v1.9.1 drops wrapped Data (public SDK-only characterization).
 Raw private cause Data never becomes public automatically. Import errors preserve
 received code/data as inspectable causes, while local causes remain available to
 the host mapping before serialization. No separate upstream issue was confirmed.
+
+## SDK v1.9.1 and protocol 2026-07-28
+
+Apply PKG-01 through PKG-08 to imported tools/list, tools/call and
+resources/read and to scoped tool export. Verify negotiated capabilities
+again after fallback. Validate original arguments and saved answers before
+approval. Typed int64 accepts 3.0 and 1e2, metadata and schema numbers may
+round. See [numeric boundaries](../mcp/README.md#numeric-boundaries).
+
+TestBearerAttemptAndEffectCounts measures tools/call requests and effects
+separately. For either 401 or 403, denial yields one request and zero effects.
+Successful authorization yields two requests and one effect. A new Bind
+requires fresh verified identity and a separate host cache partition even for
+identical tool names and arguments (TestOAuthCachePartitionOnBind).
+Leave SDK CheckRedirect unset or enforce an equally restrictive host policy.
+The tests use local origins and synthetic credentials. Validate deployment
+settings separately for each IdP, server and proxy.

@@ -53,12 +53,12 @@ httptool SSRF policy. SDK CommandTransport controls its child, not descendants.
 A host supervisor may use SDK IOTransport for required tree/stderr/total-byte limits.
 
 See [accepted SDK limitations and upgrade steps](../mcp/README.md#sdk-limitations-and-upgrade-contract).
-Numbers, explicit null/raw tokens and unknown wire fields are not losslessly retained
-on the pinned SDK; progress retirement is after SDK method completion, and subscription ACK
+Default structured content preserves numbers and explicit nulls. Schema and
+metadata numbers can round, unknown fields can disappear, progress retirement is after SDK method completion, and subscription ACK
 lifecycle has no equivalent public handle. These are dependency constraints, not
 permission to weaken core execution boundaries or silently discard SDK-visible data.
 
-Run both independent examples, the SDK-only fixture and external consumer with
+Run the import, export and auth examples, the SDK-only fixture and external consumer with
 GOWORK=off, then root/nested race tests and lint. Upgrades require reviewing any
 changed characterization instead of making it pass by weakening assertions.
 
@@ -82,3 +82,36 @@ For outbound protocol Data use the trusted ExportConfig.ErrorMapper to return
 a top-level public jsonrpc.Error with safe message/data. Default safe wrapping
 retains code but the pinned SDK omits wrapped Data. Raw domain causes are never
 published automatically; mapped diagnostics are owned and bounded.
+
+## SDK v1.9.1 and protocol 2026-07-28
+
+Update the adapter, external consumer and SDK fixture together. Remove SDK
+replacements. Use tools/list, tools/call and resources/read on import and
+scoped tools on export. Check negotiated capabilities on fallback. In
+particular, do not infer support for Tasks or Files. Typed integer input
+now accepts 3.0 and 1e2. [Raw and structured numbers](../mcp/README.md#numeric-boundaries)
+have separate guarantees. On OAuth cancellation distinguish the context
+cause from session closure. Inspect wrapped errors locally and log only
+safe BridgeError text.
+
+### Saved rounds
+
+1. Stop continuations, keep the original bytes and trusted host records,
+   and compare separate copies under the old and new SDK. Rebuild the
+   intended answer from the verified source. Never migrate through a
+   generic decoded map.
+2. Store Round in a named field. Embedding promotes its UnmarshalJSON
+   method to the envelope. Decode directly into a fresh Round value.
+   Require the closed json.Marshal shape. The check ignores whitespace
+   and object order, preserves numeric spelling and rejects duplicate
+   names, unknown fields and lossy SDK copies with ErrUnsupported.
+   Treat every decode error as a stop, even if the destination held
+   a valid earlier value. Reject a missing or null envelope field.
+3. Confirm identity, server, request state, tool, inputs, current grants
+   and a known pending outcome independently. Compare the saved and
+   freshly encoded answers before WithRound. Submit one explicit
+   continuation only on a match. An empty Round also needs authorization.
+4. On rollback quarantine any unverified state. If identity changed,
+   data was lost or an effect is uncertain, do not send. Reconcile with
+   the external system before taking further action. Retire the old
+   importer, session and cache partitions.

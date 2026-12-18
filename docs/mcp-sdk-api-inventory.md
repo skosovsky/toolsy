@@ -428,3 +428,27 @@ Files below are baseline history; deleted protocol tests are replaced by the new
 - `transport_sse_test.go` (baseline): TestSSEMigration_ConfiguredPostURL_BlocksPrivateIP, TestSSEMigration_ConfiguredPostURL_AllowPrivateIPs, TestSSEMigration_ValidateInitialURL_BlocksPrivateIP, TestSSEMigration_HTTPNotificationsForbiddenWith500Fixture, TestSSEMigration_Call_Non2xxPOSTStatus, TestSSEMigration_StartDoesNotGET500Endpoint, TestSSEMigration_StartDoesNotGET204Endpoint, TestSSEMigration_Start_PreCancelledWithoutEndpointWait, TestSSEMigration_Call_CancelUnblocksPending, TestSSEMigration_ExceedsMaxStreamBytes, TestSSEMigration_OriginalEndpointAndMalformedDataFramesFailClosed, TestSSEMigration_ResultBoundary_CancelOverReadLimit, TestSSEMigration_ResultBoundary_CancelOverStaleStream, TestSSEMigration_ResultBoundary_LimitWithoutCancel, TestSSEMigration_ResultBoundary_InterruptInChainOverReadLimit, TestSSEMigration_TerminalInterruptOverReadLimit, TestSSEMigration_StreamLimitPrecedesForbiddenEndpoint, TestSSEMigration_PreCancelledPrepareOverTerminalLimit, TestSSEMigration_PreCancelledCallOverTerminalLimit, TestSSEMigration_ResultBoundary_DeadlineOverReadLimit
 - `transport_stdio_contract_test.go` (baseline): TestStdio_StderrVolumeAndLongLinesNeverCrashTransport, TestStdio_RequestDrivenServerReceivesDiscoveryBeforeWriting, TestStdio_ProcessExitUnblocksPendingRequest, TestStdio_NonzeroProcessExitWinsStdoutEOFRace, TestStdio_ClosedStdoutTerminatesAndReapsLiveProcess, TestStdio_BlockedWriteHonorsContextCancellation, TestStdio_CancellingQueuedWriteDoesNotAbortActiveWrite, TestStdio_WriteLoopRechecksCancellationAfterActivation, TestStdio_SuccessfulWriteIsFinishedBeforeDeliveryCallback, TestStdio_InvalidUTF8FailsClosedWithoutReply, TestStdio_MalformedCorrelatedResponseUnblocksPendingRequest, TestStdio_ProcessExitDetectedWhileDescendantHoldsStdout, TestStdio_ProcessExitDetectedWhileDescendantHoldsStderr, TestStdio_CloseKillsDescendantProcessTree, TestStdio_MalformedIncomingRequestFailsClosedWithoutReply, TestStdioHelperProcess
 - `transport_stdio_test.go` (baseline): TestStdioTransport_Start_CancelContext, TestStdioTransport_StderrLongLineDoesNotBreakStart, TestStdioTransport_StdoutExceedsMaxStreamBytes, TestStdioTransport_PreparedCancellationUnblocksPending, TestStdioTransport_PrepareAfterStartContextCanceled, TestStdioTransport_CallerCancellationOverReadLimit, TestStdioTransport_PreCancelledPrepareOverTerminalReadLimit, TestStdioTransport_CallerCancellationOverStaleStream, TestStdioTransport_ReadLimitWithoutCancellation, TestStdioTransport_InterruptInChainOverReadLimit, TestStdioTransport_TerminalInterruptOverReadLimit
+
+## SDK v1.9.1 and protocol 2026-07-28
+
+The supported import surface is tools/list, tools/call, resources/read,
+manual input rounds, progress and generation invalidation. Export uses
+explicit scoped tools and host authentication. Direct resources, prompts,
+subscriptions and OAuth lifecycle remain with the host SDK session. A
+negotiated older version is a reduced capability set. Do not assume extension
+support or use fallback as authorization. No support for task results.
+
+Keep SDK protocol errors as inspectable causes of BridgeError. Never log raw
+causes. The SDK's typed integer binding accepts 3.0 and 1e2 as 3 and 100.
+Raw AddTool receives the original tokens. Validate raw arguments separately
+and apply the proxy schema before dispatch. Structured numbers and explicit
+nulls survive the default SDK decoder, numeric metadata can lose precision.
+Reject representation changes in Round before sending.
+
+The original inventory above predates the historical v1.8.0 audit.
+The current adapter entry points are ComposeClient, Install, Bind, Discover,
+ResourceTool, Updates, Close, WithRound and Export. Round.UnmarshalJSON now
+validates the saved representation before assignment. Use a named field.
+For typed cancellation on session closure and wrapped JSON-RPC data loss,
+see the [auth contract](mcp-sdk-auth-contract.md). The [numeric matrix](../mcp/README.md#numeric-boundaries)
+distinguishes exact proxy inputs from SDK schema and metadata conversion.

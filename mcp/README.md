@@ -1,7 +1,7 @@
 # MCP integration through the official Go SDK
 
 `github.com/skosovsky/toolsy/mcp` is an optional adapter over the official
-`github.com/modelcontextprotocol/go-sdk v1.8.1-0.20261113120057-0fa5e8407aa3`, which includes
+`github.com/modelcontextprotocol/go-sdk v1.9.1`, which includes
 [the JSON decoding optimization](https://github.com/modelcontextprotocol/go-sdk/pull/1454).
 Consumers need no SDK replacement. The core module has no MCP SDK dependency. Client import and server export can be used independently.
 This is a breaking migration; it does not promise lossless wire preservation.
@@ -135,7 +135,7 @@ These are accepted dependency limitations, not claims of upstream fixes:
 | Limitation in pinned SDK | Evidence / upstream |
 |---|---|
 | Schema and metadata numbers round | `TestCharacterizationSchemaActualWire`; [#1310](https://github.com/modelcontextprotocol/go-sdk/issues/1310), [#1311](https://github.com/modelcontextprotocol/go-sdk/pull/1311) |
-| Generic AddTool numeric conversion | [#1201](https://github.com/modelcontextprotocol/go-sdk/issues/1201), [#1302](https://github.com/modelcontextprotocol/go-sdk/pull/1302); adapter uses raw Server.AddTool |
+| Typed integer binding changes token spelling | [Numeric boundaries](#numeric-boundaries) and TestIntegerInputs |
 | Unknown result fields disappear; duplicate keys/tags are permissive | DTO and actual HTTP characterization tests; no separately verified issue |
 | SDK TTL cache returns shared pointers, no public per-call bypass | `TestCharacterizationCatalogCacheAliasing`; adapter clones DTOs but Discover is not force-refresh |
 | No public pre-Await completion hook | Sending middleware retires after SDK method returns; progress scheduled after wire terminal but before that point can be accepted. No strict wire-terminal guarantee |
@@ -259,3 +259,44 @@ a non-nil empty response map to the SDK even after copying. The SDK omits
 empty answers on the wire but bypasses both reads and writes of its URI
 cache. Host execution profiles must also exclude continuations from ordinary
 result caching. No existing grant or operation outcome is overridden.
+
+## SDK v1.9.1 and protocol 2026-07-28
+
+Import tools/list, tools/call and resources/read with explicit continuation,
+progress and local invalidation. Export scoped tools. Use the host session
+for prompts, subscriptions and resource catalogs. A server limited to
+2025-11-25 can negotiate that version. Check capabilities after negotiation
+before enabling optional features.
+
+### Numeric boundaries
+
+The fixture requires integer n. Each row shows the exact JSON token in the
+object, including a missing member. Raw Server.AddTool delivers all six
+objects unchanged. Export uses this entry point and applies the local proxy
+schema before dispatch. Round stores a separate elicitation answer without
+that schema. Host validation of its meaning remains mandatory.
+
+| n | SDK typed int64 | NewProxyTool and Export | Saved or new Round |
+|---|---|---|---|
+| 3.0 | 3 | 3.0 | reject conversion to 3 |
+| 1e2 | 100 | 1e2 | reject conversion to 100 |
+| 3.5 | reject | reject | 3.5 |
+| 9007199254740993 | 9007199254740993 | 9007199254740993 | reject rounding |
+| null | reject | reject | null |
+| absent | reject | reject | absent |
+
+Keep original JSON until validation. A float64 conversion before handing
+the value to the adapter can already have destroyed the evidence.
+See [Round migration](../docs/migration-mcp-sdk.md#saved-rounds).
+
+### Transport defaults
+
+The default SDK client redirect policy keeps method and origin, with a
+same-host HTTP to HTTPS upgrade exception. Supplying CheckRedirect replaces
+this policy. Protect credentials in any override. IO frame and SSE event
+limits each default to 16 MiB. Set MaxLineLength and MaxEventSize to host
+budgets. StreamKeepAlive can keep a slow response alive through a proxy.
+A broken stream can still mean the operation ran. Reconcile before retry.
+A positive-TTL resource cache holds 512 entries in the fixture. Adding
+the 513th evicts the oldest. Zero TTL bypasses storage. Partition host
+results by verified identity and retire old caches on upgrade.

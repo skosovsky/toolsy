@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"encoding/json/jsontext"
 	"errors"
 	"fmt"
 	"sync"
@@ -51,6 +52,28 @@ type Round struct {
 	RequestState   string               `json:"requestState,omitempty"`
 	InputResponses sdk.InputResponseMap `json:"inputResponses,omitempty"`
 }
+
+// UnmarshalJSON verifies the closed storage representation before the SDK
+// can round host answers. Keep Round in a named field to avoid promotion.
+func (r *Round) UnmarshalJSON(data []byte) error {
+	type wire Round
+	var next wire
+	// Normalize member order and insignificant whitespace only. In particular
+	// 3.0 must not compare equal to 3, nor a large integer to a rounded one.
+	original := jsontext.Value(bytes.Clone(data))
+	if original.Format(jsontext.ReorderRawObjects(true)) != nil || json.Unmarshal(data, &next) != nil {
+		return &BridgeError{Kind: "invalid saved round", Cause: ErrUnsupported}
+	}
+	encoded, err := json.Marshal(next)
+	copyOfRound := jsontext.Value(encoded)
+	if err != nil || copyOfRound.Format(jsontext.ReorderRawObjects(true)) != nil ||
+		!bytes.Equal(original, copyOfRound) {
+		return &BridgeError{Kind: "lossy saved round", Cause: ErrUnsupported}
+	}
+	*r = Round(next)
+	return nil
+}
+
 type roundKey struct{}
 
 // WithRound snapshots continuation responses; model arguments cannot set them.
@@ -70,8 +93,8 @@ func cloneRound(round Round) (Round, error) {
 	if err != nil {
 		return Round{}, err
 	}
-	owned, err := cloneSDK(round)
-	if err != nil {
+	var owned Round
+	if err = json.Unmarshal(original, &owned); err != nil {
 		return Round{}, err
 	}
 	copied, err := json.Marshal(owned)
@@ -181,7 +204,7 @@ func (i *Importer) check(generation uint64) error {
 }
 
 // Discover builds a transactional, bounded catalog. SDK TTL remains effective;
-// v1.8.0 offers no public cache bypass. Calling Discover is not a force refresh.
+// v1.9.1 offers no public tools/list cache bypass. Calling Discover is not a force refresh.
 func (i *Importer) Discover(ctx context.Context) (ToolSnapshot, error) {
 	if err := ctx.Err(); err != nil {
 		return ToolSnapshot{}, &BridgeError{Kind: "discovery cancelled", Cause: err}

@@ -28,6 +28,8 @@ import (
 type oauthFixture struct {
 	host      *httptest.Server
 	calls     atomic.Int32
+	attempts  atomic.Int32
+	challenge atomic.Value
 	metadata  atomic.Int32
 	exchanges atomic.Int32
 	refreshes atomic.Int32
@@ -39,10 +41,19 @@ type oauthFixture struct {
 
 func newOAuthFixture(t *testing.T, mode string) *oauthFixture {
 	t.Helper()
+	return oauthFixtureWithName(t, mode, "")
+}
+
+func oauthFixtureWithName(t *testing.T, mode, shared string) *oauthFixture {
+	t.Helper()
 	f := &oauthFixture{mode: mode}
 	servers := make(map[string]*sdk.Server)
 	for _, principal := range []string{"alice", "bob"} {
-		local, err := toolsy.NewProxyTool(principal, "scoped echo", []byte(objectSchema),
+		name := principal
+		if shared != "" {
+			name = shared
+		}
+		local, err := toolsy.NewProxyTool(name, "scoped echo", []byte(objectSchema),
 			func(_ context.Context, env *toolsy.RunEnv, args []byte, yield func(toolsy.Chunk) error) error {
 				assert.Equal(t, principal, env.CallContext().Subject)
 				assert.Equal(t, "tenant/"+principal, env.CallContext().Scope)
@@ -53,11 +64,11 @@ func newOAuthFixture(t *testing.T, mode string) *oauthFixture {
 		registry, err := toolsy.NewRegistry(local)
 		require.NoError(t, err)
 		view, err := registry.View(
-			toolsy.RegistryViewSpec{ToolNames: []string{principal}, Owner: "tenant/" + principal},
+			toolsy.RegistryViewSpec{ToolNames: []string{name}, Owner: "tenant/" + principal},
 		)
 		require.NoError(t, err)
 		servers[principal], err = Export(view, ExportConfig{
-			Names: []string{principal}, Implementation: &sdk.Implementation{Name: principal, Version: "1"},
+			Names: []string{name}, Implementation: &sdk.Implementation{Name: principal, Version: "1"},
 			Resolve: func(ctx context.Context, _ sdk.Request) (toolsy.CallContext, error) {
 				info := auth.TokenInfoFromContext(ctx)
 				if info == nil || info.UserID != principal {
@@ -106,7 +117,13 @@ func newOAuthFixture(t *testing.T, mode string) *oauthFixture {
 		switch r.Form.Get("grant_type") {
 		case "authorization_code":
 			f.exchanges.Add(1)
-			assert.NotEmpty(t, r.Form.Get("code_verifier"))
+			verifier := r.Form.Get("code_verifier")
+			assert.NotEmpty(t, verifier)
+			assert.Equal(
+				t,
+				f.challenge.Load(), oauth2.S256ChallengeFromVerifier(verifier),
+				"PKCE challenge does not match verifier",
+			)
 		case "refresh_token":
 			f.refreshes.Add(1)
 			assert.Equal(t, "synthetic-refresh-secret", r.Form.Get("refresh_token"))
@@ -151,15 +168,18 @@ func newOAuthFixture(t *testing.T, mode string) *oauthFixture {
 		}
 		return info, nil
 	}
-	mux.Handle(
-		"/mcp",
-		auth.RequireBearerToken(
-			verifier,
-			&auth.RequireBearerTokenOptions{ResourceMetadataURL: metadataURL, Scopes: []string{"tools"}},
-		)(
-			handler,
-		),
+	protected := auth.RequireBearerToken(
+		verifier,
+		&auth.RequireBearerTokenOptions{ResourceMetadataURL: metadataURL, Scopes: []string{"tools"}},
+	)(
+		handler,
 	)
+	mux.HandleFunc("/mcp", func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Mcp-Method") == toolCallMethod {
+			f.attempts.Add(1)
+		}
+		protected.ServeHTTP(w, r)
+	})
 	return f
 }
 
@@ -188,6 +208,7 @@ func (f *oauthFixture) oauth(t *testing.T) *auth.AuthorizationCodeHandler {
 			}
 			require.Equal(t, "S256", parsed.Query().Get("code_challenge_method"))
 			require.NotEmpty(t, parsed.Query().Get("code_challenge"))
+			f.challenge.Store(parsed.Query().Get("code_challenge"))
 			return &auth.AuthorizationResult{Code: "synthetic-code", State: parsed.Query().Get("state")}, nil
 		},
 		NewTokenSource: func(ctx context.Context, config *oauth2.Config, token *oauth2.Token) (oauth2.TokenSource, error) {
@@ -282,8 +303,8 @@ func TestSDKOAuthFailureCancellationAndSecrets(t *testing.T) {
 			if mode == "cancel" {
 				require.True(t, f.cancelled.Load())
 				require.ErrorIs(t, ctx.Err(), context.DeadlineExceeded)
-				// SDK Connect may collapse the typed cancellation cause into ErrConnectionClosed.
-				require.True(t, errors.Is(err, context.DeadlineExceeded) || errors.Is(err, sdk.ErrConnectionClosed))
+				// Preserve the host deadline through SDK Connect and BridgeError.
+				require.ErrorIs(t, err, context.DeadlineExceeded)
 			}
 			if mode == "refresh-failure" {
 				require.Positive(t, f.refreshes.Load())

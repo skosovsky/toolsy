@@ -422,7 +422,7 @@ func mapExportError(ctx context.Context, req sdk.Request, err error, config Expo
 	if mapped == nil {
 		return err
 	}
-	// SDK v1.8.0 drops Data from wrapped jsonrpc.Errors. Return a fresh public
+	// SDK v1.9.1 drops Data from wrapped jsonrpc.Errors. Return a fresh public
 	// SDK error containing only explicitly host-approved diagnostics.
 	if len(mapped.Data) > config.MaxResultBytes || len(mapped.Message) > config.MaxResultBytes-len(mapped.Data) ||
 		(len(mapped.Data) != 0 && !json.Valid(mapped.Data)) {

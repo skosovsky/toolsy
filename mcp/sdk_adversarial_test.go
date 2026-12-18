@@ -6,6 +6,7 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -157,11 +158,22 @@ func TestSDKCancelAndAdmissionLeaveSiblingSessionLive(t *testing.T) {
 
 func TestSDKConsumerAbortAndLateProgress(t *testing.T) {
 	// Arrange: host handler waits for progress delivery before emitting terminal.
+	active, release := make(chan struct{}), make(chan struct{})
+	unblock := sync.OnceFunc(func() { close(release) })
 	seen := make(chan struct{}, 1)
 	finished := make(chan struct{}, 1)
 	server := sdk.NewServer(&sdk.Implementation{Name: "abort", Version: "1"}, nil)
 	server.AddTool(&sdk.Tool{Name: "probe", InputSchema: json.RawMessage(`{"type":"object"}`)},
 		func(ctx context.Context, req *sdk.CallToolRequest) (*sdk.CallToolResult, error) {
+			if string(req.Params.Arguments) == `{"sibling":true}` {
+				close(active)
+				select {
+				case <-release:
+					return &sdk.CallToolResult{Content: []sdk.Content{&sdk.TextContent{Text: "ok"}}}, nil
+				case <-ctx.Done():
+					return nil, ctx.Err()
+				}
+			}
 			if err := req.Session.NotifyProgress(
 				ctx,
 				&sdk.ProgressNotificationParams{ProgressToken: req.Params.GetProgressToken(), Progress: 1},
@@ -179,6 +191,16 @@ func TestSDKConsumerAbortAndLateProgress(t *testing.T) {
 	importer, session := adapterPair(t, server, false, importConfig(), nil)
 	snapshot, err := importer.Discover(t.Context())
 	require.NoError(t, err)
+	defer unblock()
+	sibling := make(chan error, 1)
+	go func() {
+		sibling <- snapshot.Tools[0].Execute(t.Context(), nil, toolsy.ToolInput{ArgsJSON: []byte(`{"sibling":true}`)}, func(toolsy.Chunk) error { return nil })
+	}()
+	select {
+	case <-active:
+	case <-time.After(3 * time.Second):
+		t.Fatal("no sibling")
+	}
 	cause := errors.New("consumer stopped")
 	// Act: consumer rejects progress. Only its SDK child is cancelled.
 	err = snapshot.Tools[0].Execute(
@@ -199,6 +221,13 @@ func TestSDKConsumerAbortAndLateProgress(t *testing.T) {
 	case <-finished:
 	case <-time.After(time.Second):
 		t.Fatal("consumer abort did not cancel dispatch")
+	}
+	unblock()
+	select {
+	case siblingErr := <-sibling:
+		require.NoError(t, siblingErr)
+	case <-time.After(3 * time.Second):
+		t.Fatal("sibling stuck")
 	}
 	_, err = session.ListTools(t.Context(), nil)
 	require.NoError(t, err)

@@ -451,7 +451,10 @@ func manualRound(t *testing.T, method string) {
 	if method == toolCallMethod {
 		require.JSONEq(t, `{"resultType":"task","taskId":"business"}`, string(got[0].Data))
 	}
-	var params Round
+	var params struct {
+		RequestState   string               `json:"requestState"`
+		InputResponses sdk.InputResponseMap `json:"inputResponses"`
+	}
 	require.NoError(t, json.Unmarshal(<-peer.params, &params))
 	require.Equal(t, state, params.RequestState)
 	value, err := json.Marshal(params.InputResponses)

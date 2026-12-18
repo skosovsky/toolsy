@@ -58,7 +58,9 @@ Default projection is one terminal model-audience result; host controls independ
 stream aggregation and approval/pause mapping. Unsupported known combinations fail
 registration. Collection is bounded; post-effect delivery failure never resends.
 
-## Capability coverage matrix (historical v1.8.0)
+## Capability coverage matrix
+
+Historical v1.8.0 results. See [current contracts](../mcp/README.md) for v1.9.1.
 
 Statuses: preserved by adapter/core; delegated to SDK/host; intentionally changed
 under the accepted dependency contract. Each row records baseline → current owner
@@ -135,7 +137,7 @@ The user expanded the goal to PKG-01–PKG-08. [Auth composition contract](mcp-s
 
 ## Imported result contract
 
-For SDK v1.8.1-0.20261113120057-0fa5e8407aa3 the structured-content
+For SDK v1.9.1 the structured-content
 observations in historical M05 have changed. At default settings the SDK
 preserves large structured numbers and explicit nulls. Numeric metadata
 can still lose precision. See the independent HTTP fixtures in
