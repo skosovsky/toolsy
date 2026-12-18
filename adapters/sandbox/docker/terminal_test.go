@@ -407,15 +407,37 @@ func TestTransportInterruptIsNotExecutionTimeout(t *testing.T) {
 
 func TestOverflowAlsoRetainsFinalReadError(t *testing.T) {
 	fault := errors.New("lost transport")
-	body := &failedCloseBody{Reader: &finalRead{data: muxLogs("xx", ""), err: fault}}
-	policy := DefaultPolicy()
-	policy.OutputBytes = 1
-	sb, err := New(WithClient(&failedCloseClient{body: body}), WithPolicy(policy))
-	require.NoError(t, err)
+	for _, cause := range []error{fault, errors.Join(fault, io.EOF), errors.Join(io.EOF, fault)} {
+		body := &failedCloseBody{Reader: &finalRead{data: muxLogs("xx", ""), err: cause}}
+		policy := DefaultPolicy()
+		policy.OutputBytes = 1
+		sb, err := New(WithClient(&failedCloseClient{body: body}), WithPolicy(policy))
+		require.NoError(t, err)
 
-	result, err := sb.Run(t.Context(), exectool.RunRequest{Language: "bash"})
+		result, err := sb.Run(t.Context(), exectool.RunRequest{Language: "bash"})
 
-	require.ErrorIs(t, err, fault)
-	require.ErrorIs(t, err, textprocessor.ErrReadLimitExceeded)
-	require.Empty(t, result.Stdout)
+		require.ErrorIs(t, err, fault)
+		require.ErrorIs(t, err, textprocessor.ErrReadLimitExceeded)
+		require.Empty(t, result.Stdout)
+	}
+}
+
+func TestMissingActiveStatusIsExecutionFailure(t *testing.T) {
+	for _, empty := range []bool{true, false} {
+		failures := make(chan error, 1)
+		if !empty {
+			failures <- nil
+		}
+		close(failures)
+		port := new(terminalClient)
+		port.wait.Error = failures
+		sb, err := New(WithClient(port))
+		require.NoError(t, err)
+
+		_, err = sb.Run(t.Context(), exectool.RunRequest{Language: "bash"})
+
+		require.ErrorIs(t, err, exectool.ErrSandboxFailure)
+		require.NotErrorIs(t, err, exectool.ErrSandboxCleanup)
+		require.True(t, port.removed)
+	}
 }

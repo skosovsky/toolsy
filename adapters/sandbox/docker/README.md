@@ -71,9 +71,12 @@ a fixed API, supply a configured local Moby client via WithClient. Use a local U
 clients with the options and result types in [Client](docker.go). ContainerWait
 must send one terminal status or error even on cancellation. Closing one channel does not indicate whether the
 other delivered a message. The adapter drains a pending wait concurrently
-with kill within its independent budget. A missing wait acknowledgement,
-failed log close or failed kill is observable through CleanupError even
-when forced removal succeeds. Close must return promptly. The first execution
+with kill within its independent budget. During execution, closed channels
+without a terminal message or a nil error on the error channel indicate
+ErrSandboxFailure. During cleanup after interruption, failure to receive
+the terminal message is a CleanupError. Failed log close and failed kill
+also yield CleanupError even when removal succeeds. Close must return
+promptly. The first execution
 failure interrupts the other operation before waiting for kill or log close.
 A deadline reached during cleanup cannot replace the original execution error.
 Caller cancellation and caller deadlines still take precedence.
@@ -91,8 +94,7 @@ When the final read and output cap both fail, both diagnostics are retained.
 WithClient accepts the exported focused Client interface. It contains only daemon
 capability discovery and owned container lifecycle/log methods; the Moby SDK client
 satisfies it directly. Custom ports must report capabilities truthfully, respect
-contexts and return owned log readers whose Close unblocks reads. A ContainerWait
-response is terminal status, not an acknowledgement. The local workspace must be
+contexts and return owned log readers whose Close unblocks reads. The local workspace must be
 visible at the same path to the daemon. Policy fields validated by New are the sole
 runtime bounds; there are no zero-value output/log-timeout fallback defaults.
 

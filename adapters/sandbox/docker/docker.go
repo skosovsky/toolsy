@@ -496,8 +496,9 @@ func (r *frameReader) Read(p []byte) (int, error) {
 func demuxLogs(stream io.Reader, stdout, stderr io.Writer) error {
 	src := &frameReader{source: stream, terminal: nil}
 	err := src.copyFrames(stdout, stderr)
-	// Preserve the underlying read failure when framing or writing also fails.
-	if src.terminal != nil && !errors.Is(src.terminal, io.EOF) && !errors.Is(err, src.terminal) {
+	// Preserve a transport failure even when joined with EOF and a write fails.
+	//nolint:errorlint // io.Reader requires bare EOF. errors.Is also matches a joined failure.
+	if src.terminal != nil && src.terminal != io.EOF && !errors.Is(err, src.terminal) {
 		return errors.Join(err, src.terminal)
 	}
 	return err
