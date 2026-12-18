@@ -96,9 +96,7 @@ func (a *payloadAccumulator) String() string {
 	return a.builder.String()
 }
 
-func chunkPayloadText(c toolsy.Chunk) (string, bool) {
-	if c.MimeType != toolsy.MimeTypeText && !utf8.Valid(c.Data) {
-		return "", false
-	}
-	return string(c.Data), true
+// Check wire bytes before a JSON decoder can silently replace invalid UTF-8.
+func captureChunk(c toolsy.Chunk) bool {
+	return c.MimeType == toolsy.MimeTypeText || utf8.Valid(c.Data)
 }

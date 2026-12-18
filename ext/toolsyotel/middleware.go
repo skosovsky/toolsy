@@ -184,11 +184,11 @@ func (t *tracingTool) wrapYield(
 			span.SetAttributes(attribute.String(toolsy.ReplaySourceMetadata, source))
 		}
 		var text string
-		if t.cfg.contentCapture {
+		if t.cfg.contentCapture && captureChunk(c) {
 			if c.IsError {
 				text = t.cfg.redacted(ContentError, toolsy.ErrorChunkSummaryText(c, nil))
-			} else if part, ok := chunkPayloadText(c); ok {
-				text = t.cfg.redacted(ContentOutput, part)
+			} else {
+				text = t.cfg.redacted(ContentOutput, string(c.Data))
 			}
 		}
 		if c.IsError {

@@ -74,7 +74,9 @@ Each captured field has a finite byte cap with valid UTF-8 preserved.
 The adapter normalizes each redacted fragment and caps the combined stream
 once. Later fragments cannot fill gaps after a partial rune or truncation.
 The adapter accepts damaged text in `toolsy.MimeTypeText` chunks and omits
-non-UTF-8 bytes in other chunk types by ignoring the entire affected chunk. Invalid
+non-UTF-8 bytes in other chunk types by ignoring the entire affected chunk.
+This check also precedes soft error decoding. Skipping its content preserves
+the error status and suppresses the successful result attribute. Invalid
 byte sequences (including host redactor output) become U+FFFD before the cap is
 applied, so replacement bytes also count toward the budget. Values over
 that cap use `... [truncated]` within the cap; tiny caps may omit the marker.

@@ -725,3 +725,66 @@ func TestAbortDiagnosticCannotHideFailure(t *testing.T) {
 		assert.False(t, hasAttrKey(span, "toolsy.tool.stream_aborted"))
 	}
 }
+
+func TestSoftErrorChecksEncodingBeforeSummary(t *testing.T) {
+	for _, tc := range []struct{ name, mime, body, want string }{
+		{"binary", toolsy.MimeTypeOctetStream, "\xff", ""},
+		{"damaged JSON", toolsy.MimeTypeToolErrorJSON, "{\"message\":\"A\xffAUDIT_MARKER\"}", ""},
+		{"damaged text", toolsy.MimeTypeText, "A\xffB", "A�B"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			// Arrange.
+			tp, rec := newSpanRecorder()
+			t.Cleanup(func() { _ = tp.Shutdown(context.Background()) })
+			tool := &stubTool{
+				manifest: toolsy.ToolManifest{Name: "soft"},
+				execute: func(_ context.Context, _ *toolsy.RunEnv, _ toolsy.ToolInput, yield func(toolsy.Chunk) error) error {
+					return yield(
+						toolsy.Chunk{
+							IsError:  true,
+							Event:    toolsy.EventResult,
+							MimeType: tc.mime,
+							Data:     []byte(tc.body),
+						},
+					)
+				},
+			}
+			var seen []string
+			redactor := func(kind ContentKind, text string) string {
+				if kind == ContentError {
+					seen = append(seen, text)
+				}
+				return text
+			}
+			wrapped := WithTracing(
+				WithTracerProvider(tp),
+				WithContentCapture(true),
+				WithLangfuseCompatibility(true),
+				WithContentRedactor(redactor),
+			)(
+				tool,
+			)
+			// Act.
+			err := wrapped.Execute(
+				t.Context(),
+				toolsy.NewRunEnv(nil),
+				toolsy.ToolInput{},
+				func(toolsy.Chunk) error { return nil },
+			)
+			// Assert.
+			require.NoError(t, err)
+			require.Len(t, rec.Ended(), 1)
+			span := rec.Ended()[0]
+			require.Equal(t, codes.Error, span.Status().Code)
+			require.False(t, hasAttrKey(span, "gen_ai.tool.call.result"))
+			require.NotContains(t, spanContent(span), "AUDIT_MARKER")
+			if tc.want == "" {
+				require.Empty(t, seen)
+				require.False(t, hasAttrKey(span, "toolsy.tool.soft_error_text"))
+			} else {
+				require.Len(t, seen, 1)
+				require.Contains(t, seen[0], tc.want)
+			}
+		})
+	}
+}
