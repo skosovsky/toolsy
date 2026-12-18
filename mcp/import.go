@@ -7,10 +7,13 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"encoding/json/jsontext"
+	jsonv2 "encoding/json/v2"
 	"errors"
 	"fmt"
+	"reflect"
 	"sync"
 	"sync/atomic"
+	"unicode/utf8"
 
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 
@@ -53,6 +56,63 @@ type Round struct {
 	InputResponses sdk.InputResponseMap `json:"inputResponses,omitempty"`
 }
 
+// MarshalJSON rejects invalid strings before storage or dispatch. Use the
+// same escaping as encoding/json so that the SDK can reproduce the bytes.
+func (r Round) MarshalJSON() ([]byte, error) {
+	type wire Round
+	if !validRoundStrings(reflect.ValueOf(r), 0) {
+		return nil, &BridgeError{Kind: "invalid round string or depth", Cause: ErrUnsupported}
+	}
+	raw, err := jsonv2.Marshal(
+		wire(r),
+		json.DefaultOptionsV1(),
+		jsontext.AllowInvalidUTF8(false),
+		jsontext.AllowDuplicateNames(false),
+		jsontext.PreserveRawStrings(true),
+	)
+	if err != nil {
+		return nil, &BridgeError{Kind: "invalid round", Cause: ErrUnsupported}
+	}
+	return raw, nil
+}
+
+// SDK content types implement MarshalJSON and can replace malformed UTF-8
+// before the outer encoder sees it. Check exported values first. Stop cycles
+// and overly deep input at the SDK JSON nesting budget.
+func validRoundStrings(v reflect.Value, depth int) bool {
+	const maxRoundDepth = 1000
+	if depth > maxRoundDepth {
+		return false
+	}
+	switch v.Kind() {
+	case reflect.String:
+		return utf8.ValidString(v.String())
+	case reflect.Pointer, reflect.Interface:
+		return v.IsNil() || validRoundStrings(v.Elem(), depth+1)
+	case reflect.Struct:
+		for field, value := range v.Fields() {
+			if field.IsExported() && !validRoundStrings(value, depth+1) {
+				return false
+			}
+		}
+	case reflect.Map, reflect.Slice, reflect.Array:
+		if v.Kind() != reflect.Map && v.Type().Elem().Kind() == reflect.Uint8 {
+			return true
+		}
+		for k, value := range v.Seq2() {
+			if !validRoundStrings(k, depth+1) || !validRoundStrings(value, depth+1) {
+				return false
+			}
+		}
+	case reflect.Invalid, reflect.Bool, reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64,
+		reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64, reflect.Uintptr,
+		reflect.Float32, reflect.Float64, reflect.Complex64, reflect.Complex128, reflect.Chan, reflect.Func, reflect.UnsafePointer:
+		// No strings. The encoder handles types that JSON cannot represent.
+		return true
+	}
+	return true
+}
+
 // UnmarshalJSON verifies the closed storage representation before the SDK
 // can round host answers. Keep Round in a named field to avoid promotion.
 func (r *Round) UnmarshalJSON(data []byte) error {
@@ -61,12 +121,13 @@ func (r *Round) UnmarshalJSON(data []byte) error {
 	// Normalize member order and insignificant whitespace only. In particular
 	// 3.0 must not compare equal to 3, nor a large integer to a rounded one.
 	original := jsontext.Value(bytes.Clone(data))
-	if original.Format(jsontext.ReorderRawObjects(true)) != nil || json.Unmarshal(data, &next) != nil {
+	if original.Format(jsontext.ReorderRawObjects(true), jsontext.PreserveRawStrings(true)) != nil ||
+		json.Unmarshal(data, &next) != nil {
 		return &BridgeError{Kind: "invalid saved round", Cause: ErrUnsupported}
 	}
 	encoded, err := json.Marshal(next)
 	copyOfRound := jsontext.Value(encoded)
-	if err != nil || copyOfRound.Format(jsontext.ReorderRawObjects(true)) != nil ||
+	if err != nil || copyOfRound.Format(jsontext.ReorderRawObjects(true), jsontext.PreserveRawStrings(true)) != nil ||
 		!bytes.Equal(original, copyOfRound) {
 		return &BridgeError{Kind: "lossy saved round", Cause: ErrUnsupported}
 	}

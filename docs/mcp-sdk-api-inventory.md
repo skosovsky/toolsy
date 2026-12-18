@@ -447,7 +447,7 @@ Reject representation changes in Round before sending.
 
 The original inventory above predates the historical v1.8.0 audit.
 The current adapter entry points are ComposeClient, Install, Bind, Discover,
-ResourceTool, Updates, Close, WithRound and Export. Round.UnmarshalJSON now
+ResourceTool, Updates, Close, WithRound and Export. Round.MarshalJSON rejects invalid UTF-8 in host strings. Round.UnmarshalJSON now
 validates the saved representation before assignment. Use a named field.
 For typed cancellation on session closure and wrapped JSON-RPC data loss,
 see the [auth contract](mcp-sdk-auth-contract.md). The [numeric matrix](../mcp/README.md#numeric-boundaries)

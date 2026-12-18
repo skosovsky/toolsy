@@ -287,6 +287,13 @@ that schema. Host validation of its meaning remains mandatory.
 
 Keep original JSON until validation. A float64 conversion before handing
 the value to the adapter can already have destroyed the evidence.
+Round.MarshalJSON checks UTF-8 in exported fields, keys and nested answers
+before the SDK can replace malformed strings. The adapter rejects cycles
+and Go value paths deeper than 1000 steps, counting pointers and interfaces.
+Round.UnmarshalJSON compares JSON with the SDK copy. Only whitespace and
+object member order may differ. An escaped string that would be rewritten
+is refused. Store Round in a named field to avoid promoting these methods.
+The host owns custom encoders and any conversions before this boundary.
 See [Round migration](../docs/migration-mcp-sdk.md#saved-rounds).
 
 ### Transport defaults

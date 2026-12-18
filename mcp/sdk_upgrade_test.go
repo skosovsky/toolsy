@@ -113,48 +113,60 @@ func TestSavedRoundUpgrade(t *testing.T) {
 }
 
 func TestHostContinueVerifiedRound(t *testing.T) {
-	for _, scenario := range []string{"prior", "current", "changed", "modified", "lossy", "unverified", "rollback", "uncertain"} {
-		t.Run(scenario, func(t *testing.T) {
-			// Arrange: the fixture models host verification of the original identity and outcome separately.
-			importer, peer := auditPeer(
-				t,
-				false,
-				resultRevision,
-				`{"resultType":"complete","structuredContent":{"n":7}}`,
-			)
-			snapshot, err := importer.Discover(t.Context())
-			require.NoError(t, err)
-			raw := roundRecord(t, scenario)
-			expected, err := json.Marshal(hostRound("3.5"))
-			require.NoError(t, err)
-			identity := "owner"
-			if scenario == "changed" {
-				identity = "new owner"
-			}
-			verified := scenario != "unverified" && scenario != "rollback"
-			known := scenario != "uncertain"
-			reg, err := toolsy.NewRegistry(snapshot.Tools...)
-			require.NoError(t, err)
-			// Act.
-			var r Round
-			decodeErr := json.Unmarshal(raw, &r)
-			if verified && known && identity == snapshot.Identity && decodeErr == nil && bytes.Equal(raw, expected) {
-				ctx, e := WithRound(t.Context(), r)
-				require.NoError(t, e)
-				require.NoError(t, reg.Execute(ctx, auditCall(), func(toolsy.Chunk) error { return nil }))
-			}
-			// Assert.
-			if scenario == "prior" || scenario == "current" {
-				require.EqualValues(t, 1, peer.calls.Load())
-				require.Contains(t, string(<-peer.params), `"n":3.5`)
-			} else {
-				require.Zero(t, peer.calls.Load())
-			}
-			if scenario == "lossy" {
-				require.ErrorIs(t, decodeErr, ErrUnsupported)
-			}
-		})
+	for _, token := range []string{"3.0", "1e2", "3.5", "9007199254740993", "null", "absent"} {
+		for _, scenario := range []string{"prior", "current"} {
+			t.Run(scenario+"/"+token, func(t *testing.T) { checkContinuation(t, scenario, token) })
+		}
 	}
+	for _, scenario := range []string{"changed", "modified", "unverified", "rollback", "uncertain"} {
+		t.Run(scenario, func(t *testing.T) { checkContinuation(t, scenario, "3.5") })
+	}
+}
+
+func checkContinuation(t *testing.T, scenario, token string) {
+	t.Helper()
+	// Arrange: the host verifies the original identity and outcome separately.
+	importer, peer := auditPeer(t, false, resultRevision, `{"resultType":"complete","structuredContent":{"n":7}}`)
+	snapshot, err := importer.Discover(t.Context())
+	require.NoError(t, err)
+	raw := roundRecord(t, scenario, token)
+	expected, err := json.Marshal(hostRound(token))
+	require.NoError(t, err)
+	identity := "owner"
+	if scenario == "changed" {
+		identity = "new owner"
+	}
+	verified := scenario != "unverified" && scenario != "rollback"
+	known := scenario != "uncertain"
+	reg, err := toolsy.NewRegistry(snapshot.Tools...)
+	require.NoError(t, err)
+
+	var r Round
+	decodeErr := json.Unmarshal(raw, &r)
+	if verified && known && identity == snapshot.Identity && decodeErr == nil && bytes.Equal(raw, expected) {
+		ctx, e := WithRound(t.Context(), r)
+		require.NoError(t, e)
+		require.NoError(t, reg.Execute(ctx, auditCall(), func(toolsy.Chunk) error { return nil }))
+	}
+
+	if token == "3.0" || token == "1e2" || token == "9007199254740993" {
+		require.ErrorIs(t, decodeErr, ErrUnsupported)
+		require.Zero(t, peer.calls.Load())
+		return
+	}
+	require.NoError(t, decodeErr)
+	if scenario != "prior" && scenario != "current" {
+		require.Zero(t, peer.calls.Load())
+		return
+	}
+	require.EqualValues(t, 1, peer.calls.Load())
+	var want, got struct {
+		State   json.RawMessage `json:"requestState"`
+		Answers json.RawMessage `json:"inputResponses"`
+	}
+	require.NoError(t, json.Unmarshal(expected, &want))
+	require.NoError(t, json.Unmarshal(<-peer.params, &got))
+	require.Equal(t, want, got)
 }
 
 func TestRejectAmbiguousRound(t *testing.T) {
@@ -168,21 +180,72 @@ func TestRejectAmbiguousRound(t *testing.T) {
 	}
 }
 
-func roundRecord(t *testing.T, scenario string) []byte {
+func roundRecord(t *testing.T, scenario, token string) []byte {
 	t.Helper()
 	if scenario == "current" {
-		raw, err := json.Marshal(hostRound("3.5"))
+		raw, err := json.Marshal(hostRound(token))
 		require.NoError(t, err)
 		return raw
 	}
-	file := "3.5"
-	switch scenario {
-	case "lossy":
-		file = "9007199254740993"
-	case "modified":
+	file := token
+	if scenario == "modified" {
 		file = "null"
 	}
 	raw, err := os.ReadFile(filepath.Join("testdata", "rounds", file+".json"))
 	require.NoError(t, err)
 	return raw
+}
+
+func TestRejectInvalidRoundString(t *testing.T) {
+	bad := "x\xff"
+	cycle := map[string]any{}
+	cycle["self"] = cycle
+	for name, r := range map[string]Round{
+		"cycle":  {InputResponses: sdk.InputResponseMap{"q": &sdk.ElicitResult{Action: "accept", Content: cycle}}},
+		"state":  {RequestState: bad},
+		"key":    {InputResponses: sdk.InputResponseMap{bad: &sdk.ElicitResult{Action: "accept"}}},
+		"answer": {InputResponses: sdk.InputResponseMap{"q": &sdk.ElicitResult{Action: "accept", Content: map[string]any{"s": bad}}}},
+		"text":   {InputResponses: sdk.InputResponseMap{"q": &sdk.ElicitResult{Action: "accept", Content: map[string]any{"nested": &sdk.TextContent{Text: bad}}}}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			importer, peer := auditPeer(
+				t,
+				false,
+				resultRevision,
+				`{"resultType":"complete","structuredContent":{"n":7}}`,
+			)
+			snapshot, err := importer.Discover(t.Context())
+			require.NoError(t, err)
+			reg, err := toolsy.NewRegistry(snapshot.Tools...)
+			require.NoError(t, err)
+
+			ctx, err := WithRound(t.Context(), r)
+			if err == nil {
+				require.NoError(t, reg.Execute(ctx, auditCall(), func(toolsy.Chunk) error { return nil }))
+			}
+
+			require.Zero(t, peer.calls.Load())
+			require.ErrorIs(t, err, ErrUnsupported)
+			require.Nil(t, ctx)
+			_, err = json.Marshal(r)
+			require.ErrorIs(t, err, ErrUnsupported)
+		})
+	}
+}
+
+func TestRoundStringRepresentation(t *testing.T) {
+	for _, wire := range []string{`{"requestState":"\u0073"}`, `{"inputResponses":{"q":{"action":"accept","content":{"s":"\u0073"}}}}`} {
+		var r Round
+
+		err := json.Unmarshal([]byte(wire), &r)
+
+		require.ErrorIs(t, err, ErrUnsupported)
+		require.Empty(t, r)
+	}
+	valid := Round{RequestState: "<✓>�"}
+	data, err := json.Marshal(valid)
+	require.NoError(t, err)
+	var restored Round
+	require.NoError(t, json.Unmarshal(data, &restored))
+	require.Equal(t, valid, restored)
 }

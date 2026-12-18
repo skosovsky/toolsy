@@ -100,11 +100,12 @@ safe BridgeError text.
    and compare separate copies under the old and new SDK. Rebuild the
    intended answer from the verified source. Never migrate through a
    generic decoded map.
-2. Store Round in a named field. Embedding promotes its UnmarshalJSON
-   method to the envelope. Decode directly into a fresh Round value.
+2. Store Round in a named field. Embedding promotes its MarshalJSON and
+   UnmarshalJSON methods to the envelope. Decode directly into a fresh Round value.
    Require the closed json.Marshal shape. The check ignores whitespace
-   and object order, preserves numeric spelling and rejects duplicate
-   names, unknown fields and lossy SDK copies with ErrUnsupported.
+   and object order, preserves string escapes and numeric spelling,
+   and rejects duplicate names, unknown fields and lossy SDK copies
+   with ErrUnsupported.
    Treat every decode error as a stop, even if the destination held
    a valid earlier value. Reject a missing or null envelope field.
 3. Confirm identity, server, request state, tool, inputs, current grants

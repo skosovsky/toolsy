@@ -287,9 +287,7 @@ func checkMRTR(t *testing.T, disabled bool, wantCalls int32) {
 	params := &mcp.CallToolParams{Name: "probe"}
 	before := string(marshal(t, params))
 	// Act.
-	// SDK mutates params; an adapter must submit an owned copy.
-	owned := *params
-	result, err := session.CallTool(t.Context(), &owned)
+	result, err := session.CallTool(t.Context(), params)
 	// Assert: no hidden retry in manual mode, no mutation in either mode.
 	if err != nil {
 		t.Fatal(err)
