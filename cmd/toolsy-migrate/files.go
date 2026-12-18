@@ -178,3 +178,12 @@ func (m migration) saveEvidence(dir string, r *report) error {
 	}
 	return m.flush(dir)
 }
+
+func siblings(source, target string) bool {
+	a, err := os.Lstat(filepath.Dir(source))
+	if err != nil || !a.IsDir() {
+		return false
+	}
+	b, err := os.Lstat(filepath.Dir(target))
+	return err == nil && os.SameFile(a, b) && source != filepath.Dir(source)
+}

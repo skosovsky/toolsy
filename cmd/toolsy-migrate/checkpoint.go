@@ -48,14 +48,13 @@ func decodeBinding(raw []byte) (oldBinding, error) {
 	if err := strict(raw, &b); err != nil {
 		return b, err
 	}
-	original := jsontext.Value(bytes.Clone(raw))
+
 	encoded, err := json.Marshal(b)
 	if err != nil {
 		return b, err
 	}
-	canonical := jsontext.Value(encoded)
-	if original.Canonicalize() != nil || canonical.Canonicalize() != nil || !bytes.Equal(original, canonical) ||
-		b.Manifest == "" {
+	if !sameShape(raw, encoded) || b.Manifest == "" || emptyArray(b.Names) || emptyArray(b.View.ToolNames) ||
+		emptyArray(b.View.RequiredToolNames) {
 		return b, errors.New("ambiguous binding")
 	}
 	return b, nil
@@ -145,4 +144,12 @@ func convertCheckpoint(raw []byte, a *authority) ([]byte, error) {
 		return nil, err
 	}
 	return data, nil
+}
+
+func emptyArray(names []string) bool { return names != nil && len(names) == 0 }
+
+func sameShape(raw, encoded []byte) bool {
+	original := jsontext.Value(bytes.Clone(raw))
+	canonical := jsontext.Value(encoded)
+	return original.Canonicalize() == nil && canonical.Canonicalize() == nil && bytes.Equal(original, canonical)
 }

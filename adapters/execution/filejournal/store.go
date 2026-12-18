@@ -26,6 +26,10 @@ var ErrLimitExceeded = errors.New("filejournal: journal limit exceeded")
 type Store struct {
 	path     string
 	maxBytes int64
+	faults   *persistenceFaults
+}
+
+type persistenceFaults struct {
 	write    func(*os.File, []byte) (int, error)
 	syncFile func(*os.File) error
 }
@@ -49,7 +53,7 @@ func Open(path string, maxBytes int64) (*Store, error) {
 	if maxBytes == 0 {
 		maxBytes = defaultLimit
 	}
-	return &Store{path: path, maxBytes: maxBytes, write: (*os.File).Write, syncFile: (*os.File).Sync}, nil
+	return &Store{path: path, maxBytes: maxBytes, faults: nil}, nil
 }
 
 func (s *Store) PutGrant(ctx context.Context, grant toolsy.ApprovalGrant) error {
@@ -183,8 +187,12 @@ func (s *Store) persist(raw []byte) (err error) {
 			err = errors.Join(err, removeErr)
 		}
 	}()
-	_, writeErr := s.write(f, raw)
-	syncErr := s.syncFile(f)
+	write, syncFile := (*os.File).Write, (*os.File).Sync
+	if s.faults != nil {
+		write, syncFile = s.faults.write, s.faults.syncFile
+	}
+	_, writeErr := write(f, raw)
+	syncErr := syncFile(f)
 	closeErr := f.Close()
 	if err = errors.Join(writeErr, syncErr, closeErr); err != nil {
 		return err
@@ -198,5 +206,5 @@ func (s *Store) persist(raw []byte) (err error) {
 	if err != nil {
 		return err
 	}
-	return errors.Join(s.syncFile(directory), directory.Close())
+	return errors.Join(syncFile(directory), directory.Close())
 }

@@ -126,7 +126,8 @@ unspent grant ID hashes to operation hashes. Links include state, grant hash
 when applicable, attempt count, result length and SHA-256 of decoded result
 bytes. Protect this inventory. The first report alone never authorizes cutover.
 
-The host writes a closed JSON plan with the following members. See the
+The host writes a closed JSON plan with all three maps present, using `{}` for empty maps.
+Serialize complete bindings with Go encoding/json, including the full root view. See the
 [synthetic plan](../../../cmd/toolsy-migrate/testdata/v0209/plan.json) and
 [host test](../../../cmd/toolsy-migrate/migration_test.go) for a complete example.
 

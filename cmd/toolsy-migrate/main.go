@@ -80,7 +80,7 @@ func readOld(reader string, raw []byte) error {
 
 func (m migration) run(r *report) (err error) {
 	if !cleanDir(m.source) || m.apply != (m.target != "") ||
-		(m.apply && (!filepath.IsAbs(m.target) || filepath.Clean(m.target) != m.target || !cleanDir(filepath.Dir(m.target)) || m.planFile == "")) {
+		(m.apply && (!filepath.IsAbs(m.target) || filepath.Clean(m.target) != m.target || !siblings(m.source, m.target) || m.planFile == "")) {
 		return errors.New("invalid migration paths")
 	}
 	path := filepath.Join(m.source, lockName)
@@ -190,21 +190,26 @@ func (set files) verifyCurrent() error {
 
 func (m migration) checkPlan(src files, r *report) (plan, error) {
 	var p plan
-	if m.planFile != "" {
-		raw, e := read(m.planFile)
-		if e != nil {
-			return p, e
-		}
-		if e = strict(raw, &p); e != nil {
-			return p, e
-		}
-		if !maps.Equal(r.Files, p.Files) || len(p.Sessions) != len(src)-1 {
-			return p, errors.New("plan differs from source")
-		}
-		if e = r.verifyProofs(src[journal], p); e != nil {
-			return p, e
-		}
-		r.PlanSHA = digest(raw)
+	if m.planFile == "" {
+		return p, nil
 	}
+	raw, e := read(m.planFile)
+	if e != nil {
+		return p, e
+	}
+	if e = strict(raw, &p); e != nil {
+		return p, e
+	}
+	encoded, err := json.Marshal(p)
+	if err != nil || !sameShape(raw, encoded) {
+		return p, errors.New("incomplete host plan")
+	}
+	if p.Proofs == nil || p.Sessions == nil || !maps.Equal(r.Files, p.Files) || len(p.Sessions) != len(src)-1 {
+		return p, errors.New("plan differs from source")
+	}
+	if e = r.verifyProofs(src[journal], p); e != nil {
+		return p, e
+	}
+	r.PlanSHA = digest(raw)
 	return p, nil
 }

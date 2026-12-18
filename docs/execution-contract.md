@@ -204,7 +204,8 @@ The storage generation is `toolsy.journal.v2`. Its JSON object has required
 members. Verify the lowercase SHA-256 over Go encoding/json.Marshal of the
 retired map even when it is empty. This detects accidental loss of exclusions. A retired operation key is the literal prefix `operation:` plus the
 JSON tuple of namespace, scope and logical ID. A retired grant uses `grant:`
-plus its original ID. Values are the SHA-256 of the complete source archive.
+plus its original ID. Values are the SHA-256 of the original operations.json bytes in the archive.
+Check each archived checkpoint separately against the inventory.
 These permanent exclusions prevent both dispatch and result disclosure.
 No previous outcome or grant is active in the new generation. Renamed active
 maps prevent a v0.20.9 reader from treating a new journal as an empty store.
@@ -234,7 +235,8 @@ the host registry and the current budget decision. The converter verifies
 both copies of the old binding, recomputes the source view ID, and converts
 an identified null list only with the empty manifest digest and no required
 tools. The new list is empty, with an ID recomputed over an explicit array.
-A root binding stays root. An omitted view, ambiguous identity or disagreement
+Reject an already converted empty array in the source. A root binding stays root.
+Require the complete serialized binding in both the source and the host plan. An omitted view, ambiguous identity or disagreement
 with current authority blocks transfer. Retain the state payload and codec
 version. The host must hydrate it with its actual codecs before switching,
 re-fetch rights and RunPolicy, and reserve the remaining budget against

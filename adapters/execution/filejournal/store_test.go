@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"reflect"
 	"strconv"
 	"strings"
 	"sync"
@@ -419,10 +420,11 @@ func TestJournalClaimPersistenceFailures(t *testing.T) {
 			now := time.Now()
 			path := filepath.Join(t.TempDir(), "operations.json")
 			s := seedJournal(t, path, now)
+			s.faults = &persistenceFaults{write: (*os.File).Write, syncFile: (*os.File).Sync}
 			if failure == "write" {
-				s.write = func(*os.File, []byte) (int, error) { return 0, os.ErrPermission }
+				s.faults.write = func(*os.File, []byte) (int, error) { return 0, os.ErrPermission }
 			}
-			s.syncFile = func(f *os.File) error {
+			s.faults.syncFile = func(f *os.File) error {
 				if failure == "file-sync" || failure == "directory-sync" && f.Name() == filepath.Dir(path) {
 					return os.ErrPermission
 				}
@@ -446,4 +448,15 @@ func TestJournalClaimPersistenceFailures(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestStoreComparison(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "journal")
+	a, err := Open(path, 0)
+	require.NoError(t, err)
+	b, err := Open(path, 0)
+	require.NoError(t, err)
+	require.True(t, reflect.TypeFor[Store]().Comparable())
+	keys := map[Store]bool{*a: true}
+	require.True(t, keys[*b])
 }

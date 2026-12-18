@@ -259,3 +259,40 @@ func cursorCodec(t *testing.T) toolsy.SessionOption {
 	require.NoError(t, toolsy.RegisterJSONCodec[string](codecs, "cursor"))
 	return toolsy.WithStateCodecRegistry(codecs)
 }
+
+func TestCutoverIdentities(t *testing.T) {
+	for _, scenario := range []string{"nested", "missing", "zero", "current"} {
+		t.Run(scenario, func(t *testing.T) {
+			m, p, _, _ := fixture(t)
+			if scenario == "current" {
+				path := filepath.Join(m.source, emptyFile)
+				raw, e := read(path)
+				require.NoError(t, e)
+				current, e := convertCheckpoint(raw, nil)
+				require.NoError(t, e)
+				require.NoError(t, os.WriteFile(path, current, 0600))
+				p.Files[emptyFile] = digest(current)
+			}
+			applyPlan(t, &m, p)
+			switch scenario {
+			case "nested":
+				m.target = filepath.Join(m.source, "result")
+			case "missing", "zero":
+				view := encode(t, p.Sessions[rootFile].Binding.View)
+				field := append(append([]byte(`"view":`), view...), ',')
+				var replacement []byte
+				if scenario == "zero" {
+					replacement = []byte(`"view":{},`)
+				}
+				raw := bytes.Replace(encode(t, p), field, replacement, 1)
+				require.NotEqual(t, encode(t, p), raw)
+				require.NoError(t, os.WriteFile(m.planFile, raw, 0600))
+			}
+
+			err := m.run(&report{})
+
+			require.Error(t, err)
+			require.NoDirExists(t, m.target)
+		})
+	}
+}
