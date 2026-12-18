@@ -27,8 +27,9 @@ GOWORK=off go test -race -tags=e2e -run '^TestE2E' ./...
 ```
 
 Recipes use tools from PATH and explicitly propagate command failures.
-Tool versions are pinned in CI, not enforced by Make. CI and source release gates
-run lint, fresh unit tests, integration and e2e sequentially.
+CI runs lint, fresh unit tests, integration and e2e sequentially.
+Make checks the scanner version and database timestamp. Tagged suites must
+run every selected test. A skip in integration, e2e or live fails the gate.
 
 ## Toolsy prerequisites and modules
 
@@ -45,7 +46,7 @@ Docker integration requires a local Linux Docker daemon with mandatory cgroup
 controls, access to the test workspace, and these adapter runtime images:
 `bash:5.2`, `node:22-alpine`, `python:3.11-alpine`. Pull them before running the
 integration profile. Missing prerequisites fail the selected tests. These images
-provide sandbox interpreters; there is no host Python/PDF prerequisite.
+provide sandbox interpreters; the sandbox itself needs no host Python/PDF installation.
 
 MCP revision and legacy-fallback guards, schema provenance, and protocol fixtures
 are ordinary Go tests. There is no separate preflight runner.
@@ -55,8 +56,9 @@ package. Release e2e tests use disposable source and bare repositories; artifact
 tests resolve all modules through a temporary file proxy without development
 replacements. They never publish to the production remote.
 
-CI pins Go 1.27.1 and golangci-lint 2.14.0. Local commands use tools from PATH.
-Benchmarks, fuzz campaigns and paid provider tests remain explicit separate commands.
+CI pins Go 1.27.2 and golangci-lint 2.14.0. Local commands use tools from PATH.
+The full release matrix also runs live tests, vulnerability checks, coverage,
+fuzz campaigns and benchmarks. Account for any costs on each distinct tree.
 Historical reports retain their original commands and receipts.
 
 Infrastructure reference: ragy commit `7baab34bdde64f1f6b1b99e89ab66d0b072fc6c5`.

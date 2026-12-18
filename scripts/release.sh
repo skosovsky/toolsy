@@ -35,7 +35,16 @@ put() {
   printf '%s\n' "$2" > "$active/$1.tmp"; mv "$active/$1.tmp" "$active/$1"
 }
 get() { [[ -f "$active/$1" && ! -L "$active/$1" ]] || fail "invalid record $1"; cat "$active/$1"; }
-clean() { [[ -z $(git status --porcelain --untracked-files=no) ]] || fail 'tracked files and index must be clean'; }
+clean() {
+  local changes
+  changes=$(git status --porcelain --untracked-files=no) || fail 'cannot inspect caller state'
+  [[ -z "$changes" ]] || fail 'tracked files and index must be clean'
+}
+clean_checkout() {
+  local changes
+  changes=$(git -C "$checkout" status --porcelain --ignored) || fail 'cannot inspect candidate state'
+  [[ -z "$changes" ]] || fail 'candidate is dirty'
+}
 main_source() {
   [[ $(git symbolic-ref --quiet HEAD) == refs/heads/main ]] || fail 'release requires local main checkout'
   git merge-base --is-ancestor "$source" refs/heads/main || fail 'source must belong to local main'
@@ -56,12 +65,21 @@ destination() {
 }
 check_url() {
   local dir=$1 url=$2
-  local rules key prefix
-  [[ $(git -C "$dir" ls-remote --get-url -- "$url") == "$url" ]] || fail 'URL rewrite blocked'
-  rules=$(git -C "$dir" config --get-regexp '^url\..*\.pushinsteadof$') || [[ $? == 1 ]] || fail 'cannot read URL rules'
-  while read -r key prefix; do
-    [[ -z "$key" || "$url" != "$prefix"* ]] || fail 'push URL rewrite blocked'
-  done <<< "$rules"
+  local resolved
+  resolved=$(git -C "$dir" ls-remote --get-url -- "$url") || fail 'cannot resolve URL'
+  [[ "$resolved" == "$url" ]] || fail 'URL rewrite blocked'
+  # Explicitly read push rules as NUL-delimited records (keys may contain spaces).
+  python3 - "$dir" "$url" <<'CHECK'
+import os, subprocess, sys
+cmd = ["git", "-c", "commit.gpgSign=false", "-c", "tag.gpgSign=false", "-c", "push.gpgSign=false",
+       "-C", sys.argv[1], "config", "-z", "--get-regexp", r"^url\..*\.pushinsteadof$"]
+rules = subprocess.run(cmd, stdout=subprocess.PIPE)
+if rules.returncode not in (0, 1):
+    sys.exit("cannot read URL rules")
+for record in rules.stdout.split(b"\0"):
+    if record and os.fsencode(sys.argv[2]).startswith(record.partition(b"\n")[2]):
+        sys.exit("push URL rewrite blocked")
+CHECK
 }
 remote=$(destination) || fail 'invalid origin or URL rewrite'
 check_url "$repo" "$remote"
@@ -121,7 +139,7 @@ validate() {
   for path in modules refs files module-paths; do get "$path" >/dev/null; done
   candidate=$(get candidate)
   [[ "$candidate" =~ ^[0-9a-f]{40}$ && $(git -C "$checkout" rev-parse HEAD) == "$candidate" ]] || fail 'candidate identity changed'
-  [[ -z $(git -C "$checkout" status --porcelain --ignored) ]] || fail 'candidate is dirty'
+  clean_checkout
   expected=$(cd "$checkout" && make --no-print-directory -s modules)
   [[ "$expected" == "$(get modules)" ]] || fail 'module inventory record changed'
   if [[ "$candidate" != "$source" ]]; then
@@ -161,7 +179,7 @@ seal() {
 prepare() {
   local module modpath file
   [[ $(git -C "$checkout" rev-parse HEAD) == "$source" ]] || fail 'preparation interrupted; inspect and abandon'
-  [[ -z $(git -C "$checkout" status --porcelain --ignored) ]] || fail 'dirty preparation; inspect and abandon'
+  clean_checkout
   : > "$active/files"
   while IFS= read -r module; do
     [[ "$module" == . || "$module" =~ ^[a-zA-Z0-9_-]+(/[a-zA-Z0-9_-]+)*$ ]] || fail "invalid module: $module"
@@ -229,7 +247,10 @@ case "$operation" in
   remote_main || fail 'unknown remote'
   [[ "$remote_oid" == "$(get remote-main)" ]] || fail 'remote main changed'
   rows=$(git ls-remote --refs -- "$remote" 'refs/tags/*')
-  [[ -z $(printf '%s\n' "$rows" | awk -F/ -v v="$version" '$NF==v') ]] || fail 'tag exists'
+  while IFS= read -r module; do
+    ref="refs/tags/$version"; [[ "$module" == . ]] || ref="refs/tags/$module/$version"
+    [[ -z $(printf '%s\n' "$rows" | awk -v r="$ref" '$2==r') ]] || fail 'tag exists'
+  done < "$active/modules"
   mkdir -p "$base/history"
   archive=$(mktemp -d "$base/history/abandoned.XXXXXXXX")
   mv "$active" "$archive/record"; exit 0;;
@@ -292,13 +313,15 @@ esac
 if [[ $(get phase) != prepared ]]; then
   if [[ -f "$active/candidate" ]]; then
     [[ $(git -C "$checkout" rev-parse HEAD) == "$(get candidate)" ]] || fail 'interrupted candidate identity changed'
-    [[ -z $(git -C "$checkout" status --porcelain --untracked-files=no) ]] || fail 'interrupted candidate is dirty'
+    clean_checkout
     seal; validate; put phase prepared
   else prepare; fi
 fi
 validate
 observe || fail "publication $(get status); inspect before retry"
-if [[ $(get status) != complete ]]; then
+if [[ $(get status) == complete ]]; then
+  [[ $(get verified) == "$(receipt)" ]] || fail 'unverified candidate'
+else
   [[ $(get status) == none ]] || fail 'partial publication'
   fast_forward
   fresh
@@ -314,10 +337,10 @@ if [[ $(get status) != complete ]]; then
   clean; main_source; validate; fresh; fast_forward
   [[ $(get verified) == "$confirmed" && $(receipt) == "$confirmed" ]] || fail 'gate changed'
   refs=("$source:refs/heads/main")
-  while IFS=' ' read -r ref oid; do refs+=("$ref:$ref"); done < "$active/refs"
+  while IFS=' ' read -r ref oid; do refs+=("$oid:$ref"); done < "$active/refs"
   put attempted yes
   put status unknown
-  git -C "$checkout" push --atomic --no-signed -- "$remote" "${refs[@]}" || true
+  git -C "$checkout" push --atomic --no-signed --no-follow-tags -- "$remote" "${refs[@]}" || true
   observe || fail 'publication unknown/collision; run inspect'
   [[ $(get status) == complete ]] || fail "publication $(get status); candidate retained"
 fi

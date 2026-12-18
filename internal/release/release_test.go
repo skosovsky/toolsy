@@ -343,7 +343,10 @@ func TestE2EReleaseObservesSuccessfulPushDespiteTransportError(t *testing.T) {
 	shim := filepath.Join(bin, "git")
 	write(t, shim, []byte(`#!/bin/bash
 case " $* " in
-*' push --atomic '*) "$REAL_GIT" "$@"; exit 75 ;;
+*' push --atomic '*)
+  "$REAL_GIT" -c commit.gpgSign=false -c tag.gpgSign=false -c push.gpgSign=false \
+    -C .git/library-releases/active/checkout update-ref refs/tags/v0.0.1 HEAD^ || exit 76
+  "$REAL_GIT" "$@"; exit 75 ;;
 *) exec "$REAL_GIT" "$@" ;;
 esac
 `))
@@ -527,5 +530,34 @@ func TestE2EReleaseRecoversMissingRemoteMainBeforePreparation(t *testing.T) {
 	}
 	if got := command(t, f.repo, nil, "git", "--git-dir="+f.remote, "rev-parse", "main"); got != f.source {
 		t.Fatal("source was not published")
+	}
+}
+
+func TestE2EReleaseStatusFailure(t *testing.T) {
+	// Arrange.
+	f := newReleaseFixture(t)
+	realGit, err := exec.LookPath("git")
+	if err != nil {
+		t.Fatal(err)
+	}
+	bin := t.TempDir()
+	shim := filepath.Join(bin, "git")
+	write(t, shim, []byte(`#!/bin/bash
+case " $* " in
+*' status --porcelain --ignored '*) exit 74 ;;
+*) exec "$REAL_GIT" "$@" ;;
+esac
+`))
+	if err = os.Chmod(shim, 0700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("REAL_GIT", realGit)
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	// Act.
+	out, err := f.invoke(t, "patch")
+	// Assert.
+	if err == nil || !strings.Contains(out, "cannot inspect candidate") ||
+		command(t, f.repo, nil, "git", "ls-remote", "--refs", f.remote) != f.initialRefs {
+		t.Fatalf("unreadable status: %v %s", err, out)
 	}
 }

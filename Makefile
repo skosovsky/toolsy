@@ -6,51 +6,21 @@ MODULES := $(sort $(patsubst ./%,%,$(shell find . -type d \( -name '.*' ! -name 
 .PHONY: release-patch release release-inspect release-resume release-finish
 
 # Record discovery and test events per module, including skips.
-test test-integration test-e2e test-live:
+test test-integration test-e2e test-live cover bench fuzz:
 	@for module in $(MODULES); do \
 		printf '\n[%s] %s\n' "$@" "$$module"; \
 		(cd "$$module" && python3 "$(CURDIR)/scripts/profile.py" "$(patsubst test-%,%,$@)") || exit $$?; \
 	done
 
+VULN_DB := https://vuln.go.dev
 vuln:
-	@info=$$(govulncheck -version) || exit $$?; \
+	@info=$$(govulncheck -db "$(VULN_DB)" -version) || exit $$?; \
 	printf '%s\n' "$$info"; \
 	printf '%s\n' "$$info" | grep -Fxq 'Scanner: govulncheck@v1.8.0' && \
 	printf '%s\n' "$$info" | grep -Eq '^DB updated: [0-9]{4}-' || exit 1
 	@for module in $(MODULES); do \
 		printf '\n[vuln] %s\n' "$$module"; \
-		(cd "$$module" && govulncheck ./...) || exit $$?; \
-	done
-
-COVER_PROFILE ?= coverage.out
-# Write coverage.out and print coverage for each module.
-cover:
-	@for module in $(MODULES); do \
-		printf '\n[cover] %s\n' "$$module"; \
-		(cd "$$module" && go test -json -count=1 -coverprofile="$(COVER_PROFILE)" ./... && go tool cover -func="$(COVER_PROFILE)") || exit $$?; \
-	done
-
-# Run benchmarks with allocation statistics.
-bench:
-	@for module in $(MODULES); do \
-		printf '\n[bench] %s\n' "$$module"; \
-		(cd "$$module" && go test -json -run='^$$' -bench=. -benchmem ./...) || exit $$?; \
-	done
-
-# Fuzz each discovered target for 30 seconds.
-fuzz:
-	@for module in $(MODULES); do \
-		printf '\n[fuzz] %s\n' "$$module"; \
-		(cd "$$module" || exit $$?; \
-			packages=$$(go list -tags=fuzz ./...) || exit $$?; \
-			for package in $$packages; do \
-				names=$$(go test -tags=fuzz -list='^Fuzz' "$$package") || exit $$?; \
-				printf '%s\n' "$$names" | while IFS= read -r name; do \
-					case "$$name" in Fuzz*) ;; *) continue;; esac; \
-					case "$$name" in *[[:space:]]*) continue;; esac; \
-					go test -json -tags=fuzz -run='^$$' -fuzz="^$${name}$$" -fuzztime=30s -timeout=90s "$$package" || exit $$?; \
-				done || exit $$?; \
-			done) || exit $$?; \
+		(cd "$$module" && govulncheck -db "$(VULN_DB)" ./...) || exit $$?; \
 	done
 
 # Check formatting and lint without modifying files.

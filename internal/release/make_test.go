@@ -13,7 +13,7 @@ import (
 func makeFixture(t *testing.T) string {
 	t.Helper()
 	root := t.TempDir()
-	for _, path := range []string{"Makefile", "scripts/profile.py"} {
+	for _, path := range []string{"Makefile", "scripts/profile.py", "scripts/testdata/inventory.go"} {
 		write(t, filepath.Join(root, path), read(t, filepath.Join(repoRoot(t), path)))
 	}
 	write(t, filepath.Join(root, "go.mod"), []byte("module example.invalid/root\n"))
@@ -81,7 +81,9 @@ case "$1" in
 list) echo example.invalid/fuzz ;;
 test) case " $* " in
 *' -list='*) printf 'FuzzOne\nFuzzТекст\nok example.invalid/fuzz\n' ;;
-*) printf '%s\n' "$*" >> "$CALLS" ;;
+*) printf '%s\n' "$*" >> "$CALLS"
+   case "$*" in *FuzzOne*) name=FuzzOne;; *) name=FuzzТекст;; esac
+   printf '{"Action":"pass","Package":"example.invalid/fuzz","Test":"%s"}\n' "$name" ;;
 esac ;;
 esac
 `))
@@ -114,7 +116,7 @@ func TestFuzzStopsAfterCampaignFailure(t *testing.T) {
 case "$1" in
 list) echo example.invalid/fuzz ;;
 test) case " $* " in
-*' -list='*) printf 'FuzzOne\nFuzzTwo\n' ;;
+*' -list='*) printf 'FuzzOne\nFuzzTwo\nok example.invalid/fuzz\n' ;;
 *) printf '%s\n' "$*" >> "$CALLS"; exit 7 ;;
 esac ;;
 esac
@@ -247,7 +249,7 @@ func TestMakeVulnerableModuleStopsRelease(t *testing.T) {
 	write(t, filepath.Join(root, "unsafe/go.mod"), []byte("module example.invalid/unsafe\n"))
 	tool := filepath.Join(root, "govulncheck")
 	write(t, tool, []byte(`#!/bin/sh
-if [ "$1" = -version ]; then
+if [ "$3" = -version ]; then
   echo 'Scanner: govulncheck@v1.8.0'
   echo 'DB updated: 2026-12-18'
   exit 0
@@ -277,5 +279,70 @@ func TestMakeBreakEntry(t *testing.T) {
 	// Assert.
 	if out != "./scripts/release.sh break '"+source+"'" {
 		t.Fatal(out)
+	}
+}
+
+func TestMakeScannerOffline(t *testing.T) {
+	// Arrange: the synthetic local advisory describes a reachable standard-library symbol.
+	root := makeFixture(t)
+	db := filepath.Join(root, "db")
+	write(t, filepath.Join(db, "GO-2099-0001.json"), []byte(`{
+		"id":"GO-2099-0001", "modified":"2026-01-01T00:00:00Z", "summary":"Synthetic fixture only",
+		"database_specific":{"url":"https://example.invalid/synthetic"},
+		"affected":[{"package":{"ecosystem":"Go","name":"stdlib"},
+		"ranges":[{"type":"SEMVER","events":[{"introduced":"0"},{"fixed":"99.0.0"}]}],
+		"ecosystem_specific":{"imports":[{"path":"fmt","symbols":["Println"]}]}}]
+	}`))
+	file := filepath.Join(root, "main.go")
+	write(t, file, []byte("package main\nimport \"fmt\"\nfunc main(){fmt.Println(1)}\n"))
+	env := []string{"GOPROXY=off"}
+	args := []string{"make", "vuln", "VULN_DB=file://" + db}
+	cmd := exec.CommandContext(t.Context(), args[0], args[1:]...)
+	cmd.Dir = root
+	cmd.Env = append(os.Environ(), env...)
+	// Act.
+	out, err := cmd.CombinedOutput()
+	write(t, file, []byte("package main\nfunc main(){}\n"))
+	fixed := command(t, root, env, args...)
+	// Assert.
+	if err == nil || !strings.Contains(string(out), "calls fmt.Println") ||
+		!strings.Contains(string(out), "GO-2099-0001") || strings.Contains(fixed, "GO-2099-0001") {
+		t.Fatalf("scanner: %v %s %s", err, out, fixed)
+	}
+}
+
+func TestMakeBlocksMissingEvidence(t *testing.T) {
+	for _, mode := range []string{"same-name", "skip", "bench"} {
+		t.Run(mode, func(t *testing.T) {
+			// Arrange.
+			root := makeFixture(t)
+			target := "test-live"
+			name := "TestExternal"
+			if mode == "skip" {
+				name = "TestLivePaid"
+			}
+			cmd := exec.CommandContext(t.Context(), "make", target)
+			if mode == "bench" {
+				write(
+					t,
+					filepath.Join(root, "bench_test.go"),
+					[]byte("package fixture\nimport \"testing\"\nfunc BenchmarkPresent(b *testing.B){b.Fatal()}"),
+				)
+				cmd = exec.CommandContext(t.Context(), "make", "bench")
+				cmd.Env = append(os.Environ(), "GOFLAGS=-skip=BenchmarkPresent")
+			} else {
+				for _, tag := range []string{"live", "!live"} {
+					code := "//go:build " + tag + "\n\npackage fixture\nimport \"testing\"\nfunc " + name + "(t *testing.T){t.Skip(\"no credentials\")}\n"
+					write(t, filepath.Join(root, tag+"_test.go"), []byte(code))
+				}
+			}
+			cmd.Dir = root
+			// Act.
+			out, err := cmd.CombinedOutput()
+			// Assert.
+			if err == nil {
+				t.Fatalf("missing evidence accepted: %s", out)
+			}
+		})
 	}
 }

@@ -10,7 +10,11 @@ from zipfile import ZipFile, ZIP_DEFLATED
 
 
 def go(directory, *args):
-    return subprocess.check_output(["go", *args], cwd=directory, text=True)
+    result = subprocess.run(["go", *args], cwd=directory, stdout=subprocess.PIPE, text=True)
+    if result.returncode:
+        sys.stderr.write(result.stdout)
+        result.check_returncode()
+    return result.stdout
 
 
 def archive(base, path, version, proxy):
@@ -41,7 +45,7 @@ def check(state, version, mode, temp):
     paths = (state / "module-paths").read_text().splitlines()
     modules = dict(zip(paths, dirs, strict=True))
     os.environ.update(GOENV="off", GOWORK="off", GOFLAGS="-modcacherw", GONOPROXY="none",
-                      GOMODCACHE=str(temp / "modules"), GOSUMDB="sum.golang.org",
+                      GOCACHE=str(temp / "build"), GOMODCACHE=str(temp / "modules"), GOSUMDB="sum.golang.org",
                       GONOSUMDB=paths[0], GOPROXY=proxy.as_uri() + ",https://proxy.golang.org")
     graph = {}
     for path, base in modules.items():
@@ -79,6 +83,16 @@ def check(state, version, mode, temp):
     go(consumer, "mod", "init", "example.invalid/consumer")
     go(consumer, "mod", "edit", *["-require=" + p + "@" + version for p in paths])
     go(consumer, "test", "-mod=mod", "-run=^$", *[p + "/..." for p in paths])
+    imports = go(consumer, "list", "-mod=mod", "-f",
+                 '{{if and (ne .Name "main") (or .GoFiles .CgoFiles)}}{{.ImportPath}}{{end}}',
+                 *[p + "/..." for p in paths])
+    public = {p for p in imports.split() if "internal" not in p.split("/")}
+    if not public:
+        sys.exit("no importable library packages")
+    code = "package consumer\nimport (\n" + "".join("_ " + json.dumps(p) + "\n" for p in sorted(public))
+    code += '\n"testing"\n)\nfunc TestImports(t *testing.T) {}\n'
+    (consumer / "consumer_test.go").write_text(code)
+    go(consumer, "test", "-mod=mod", "-count=1", ".")
     for path in paths:
         actual = go(consumer, "list", "-mod=mod", "-m", path).strip()
         if actual != path + " " + version:

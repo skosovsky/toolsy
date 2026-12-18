@@ -131,6 +131,17 @@ func TestE2EReleaseUnsignedBreak(t *testing.T) {
 	if candidate == source {
 		t.Fatal("missing manifest commit")
 	}
+	checkout := filepath.Join(record, "checkout")
+	other := filepath.Join(t.TempDir(), "other repo.git")
+	command(t, f.repo, nil, "git", "init", "--bare", other)
+	rule := "url." + other + ".pushInsteadOf"
+	command(t, checkout, nil, "git", "config", rule, f.remote)
+	if out, err = f.invoke(t, "resume"); err == nil || !strings.Contains(out, "rewrite") {
+		t.Fatalf("redirect accepted: %v %s", err, out)
+	}
+	command(t, checkout, nil, "git", "config", "--unset", rule)
+	command(t, checkout, nil, "git", "config", "push.followTags", "true")
+	command(t, checkout, nil, "git", "tag", "-a", "extra", "-m", "unconfirmed")
 	t.Setenv("TOOLSY_RELEASE_FIXTURE_ANSWER", "y\n")
 	if out, err = f.invoke(t, "resume"); err != nil {
 		t.Fatal(out)
@@ -142,6 +153,13 @@ func TestE2EReleaseUnsignedBreak(t *testing.T) {
 	}
 	if strings.Contains(command(t, f.repo, nil, "git", "--git-dir="+f.remote, "cat-file", "-p", candidate), "gpgsig") {
 		t.Fatal("signed candidate")
+	}
+	if strings.Contains(command(t, f.repo, nil, "git", "ls-remote", "--refs", f.remote), "refs/tags/extra") {
+		t.Fatal("unconfirmed tag published")
+	}
+	write(t, filepath.Join(record, "verified"), []byte("mismatch"))
+	if out, err = f.invoke(t, "resume"); err == nil || !strings.Contains(out, "unverified") {
+		t.Fatalf("unverified complete: %v %s", err, out)
 	}
 }
 
@@ -198,6 +216,7 @@ func TestE2EReleaseAbandonFailedGraph(t *testing.T) {
 	if got := command(t, f.repo, nil, "git", "ls-remote", "--refs", f.remote); got != f.initialRefs {
 		t.Fatal("failed consumer was published")
 	}
+	command(t, f.repo, nil, "git", "--git-dir="+f.remote, "update-ref", "refs/tags/retired/v0.0.1", "main")
 	if out, err = f.invoke(t, "abandon"); err != nil {
 		t.Fatal(out)
 	}
