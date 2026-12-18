@@ -60,7 +60,8 @@ A refusal retains the candidate. Never force or retry with a new bump.
 Format 4 records are under library-releases/active in the Git common directory.
 After a crash verify the process has exited before removing a stale lock.
 Use make release-inspect to refresh remote observations. An incomplete
-inventory cannot establish delivery. Recheck it against the original source. Resolve unknown
+inventory cannot establish delivery. Each module path must match its directory
+and the root module declared in the selected source, including during recovery. Recheck it against the original source. Resolve unknown
 outcomes, partial delivery and collisions before proceeding. Never edit the
 records. Use make release-resume for the same transaction. A missing gate
 requires a fresh check and budget. A matching receipt avoids repeating live

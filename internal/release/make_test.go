@@ -320,8 +320,10 @@ func TestMakeBlocksMissingEvidence(t *testing.T) {
 			root := makeFixture(t)
 			target := "test-live"
 			name := "TestExternal"
+			tags := []string{"live", "!live"}
 			if mode == "skip" {
 				name = "TestLivePaid"
+				tags = tags[:1]
 			}
 			cmd := exec.CommandContext(t.Context(), "make", target)
 			switch mode {
@@ -351,7 +353,7 @@ func TestLiveRequired(t *testing.T) { t.Fatal("required") }
 				cmd = exec.CommandContext(t.Context(), "make", "bench")
 				cmd.Env = append(os.Environ(), "GOFLAGS=-skip=BenchmarkPresent")
 			default:
-				for _, tag := range []string{"live", "!live"} {
+				for _, tag := range tags {
 					code := "//go:build " + tag + "\n\npackage fixture\nimport \"testing\"\nfunc " + name + "(t *testing.T){t.Skip(\"no credentials\")}\n"
 					write(t, filepath.Join(root, strings.ReplaceAll(tag, "!", "not_")+"_test.go"), []byte(code))
 				}
@@ -415,5 +417,37 @@ func TestMakeCountsDuplicateTestNames(t *testing.T) {
 	// Assert.
 	if !strings.Contains(out, "executed=1 skipped=1") || !strings.Contains(out, "external") {
 		t.Fatal(out)
+	}
+}
+
+func TestMakeIsolatesProfileTests(t *testing.T) {
+	for _, tc := range []struct{ target, constraint, name string }{
+		{"test-live", "provider", "TestLiveRequired"},
+		{"test-live", "!live", "TestLiveRequired"},
+		{"test", "", "TestLiveRequired"},
+		{"cover", "live || !race", "TestLiveRequired"},
+		{"test-integration", "integration || provider", "TestIntegrationRequired"},
+		{"test-e2e", "custom", "TestE2ERequired"},
+	} {
+		t.Run(tc.target+"-"+tc.constraint, func(t *testing.T) {
+			// Arrange.
+			root := makeFixture(t)
+			write(t, filepath.Join(root, "main.go"), []byte("package fixture\n"))
+			head := ""
+			if tc.constraint != "" {
+				head = "//go:build " + tc.constraint + "\n\n"
+			}
+			code := head + "package fixture_test\nimport \"testing\"\nfunc " + tc.name + "(t *testing.T){t.Fatal(\"unexpected invocation\")}\n"
+			write(t, filepath.Join(root, "outside_test.go"), []byte(code))
+			cmd := exec.CommandContext(t.Context(), "make", tc.target)
+			cmd.Dir = root
+			// Act.
+			out, err := cmd.CombinedOutput()
+			// Assert.
+			if err == nil || !strings.Contains(string(out), "unselected tagged suite") ||
+				strings.Contains(string(out), "unexpected invocation") {
+				t.Fatalf("profile isolation: %v %s", err, out)
+			}
+		})
 	}
 }

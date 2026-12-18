@@ -38,15 +38,15 @@ def run(profile):
     prefix = prefixes.get(profile)
     tags = ["-tags=" + profile] if prefix or profile == "fuzz" else []
     flags = ["-race"] if prefix or profile == "test" else []
+    helper = Path(__file__).parent / "testdata" / "inventory.go"
+    declarations = subprocess.check_output(["go", "run", str(helper), profile if tags else "",
+                                           "race" if flags else "normal"], text=True)
     tests = discover(tags + flags)
     patterns = {"bench": "Benchmark", "fuzz": "Fuzz"}
     pattern = prefix or patterns.get(profile, ("Test", "Example", "Fuzz"))
     selected = Counter({key: count for key, count in tests.items() if key[1].startswith(pattern)})
     for package, name in sorted(tests.elements()):
         print(profile, package, name, "selected" if (package, name) in selected else "excluded")
-    helper = Path(__file__).parent / "testdata" / "inventory.go"
-    declarations = subprocess.check_output(["go", "run", str(helper), profile if tags else "",
-                                           "race" if flags else "normal"], text=True)
     declared = Counter()
     added = set()
     for line in declarations.splitlines():

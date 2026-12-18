@@ -32,6 +32,7 @@ cleanup() {
   if [[ -n "$preflight" && "$preflight" == "$base"/preflight.* && -d "$preflight" && ! -L "$preflight" ]]; then
     rm -rf -- "$preflight" || echo 'release: could not remove temporary preflight' >&2
   fi
+  rm -f -- "$lock/go.mod"
   rmdir "$lock" 2>/dev/null || true
 }
 trap cleanup EXIT
@@ -117,12 +118,17 @@ fast_forward() {
   put remote-main "$remote_oid"
 }
 source_inventory() {
-  local inventory
+  local inventory root_path
   inventory=$(git ls-tree -r --name-only "$source" |
     awk '/(^|\/)go[.]mod$/ && !/(^|\/)([.]|vendor\/)/ {if ($0=="go.mod") print "."; else {sub("/go[.]mod$", ""); print}}' |
     LC_ALL=C sort)
   get modules >/dev/null
   [[ -n "$inventory" ]] && printf '%s\n' "$inventory" | cmp -s - "$active/modules" || fail 'source module inventory changed'
+  get module-paths >/dev/null
+  git show "$source:go.mod" > "$lock/go.mod" || fail 'cannot read source module'
+  root_path=$(go mod edit -json "$lock/go.mod" | python3 -c 'import json,sys; print(json.load(sys.stdin)["Module"]["Path"])') || fail 'invalid source module'
+  awk -v root="$root_path" '{print ($0 == "." ? root : root "/" $0)}' "$active/modules" |
+    cmp -s - "$active/module-paths" || fail 'source module paths changed'
 }
 expected_refs() {
   local module ref candidate

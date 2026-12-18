@@ -107,7 +107,18 @@ func platformTags() map[string]bool {
 	return fixed
 }
 
-func requiresProfile(file, profile string, fixed map[string]bool) bool {
+func reservedProfile(name string) string {
+	for prefix, tag := range map[string]string{"TestLive": "live", "TestIntegration": "integration", "TestE2E": "e2e"} {
+		if strings.HasPrefix(name, prefix) {
+			return tag
+		}
+	}
+	return ""
+}
+
+// A reserved test must be unreachable without its tag and discoverable
+// with that tag alone. Other tests must not disappear behind extra tags.
+func missed(file, profile string, fixed map[string]bool, reserved, selected bool) bool {
 	src, err := parser.ParseFile(token.NewFileSet(), file, nil, parser.PackageClauseOnly|parser.ParseComments)
 	if err != nil {
 		panic(err)
@@ -130,7 +141,7 @@ func requiresProfile(file, profile string, fixed map[string]bool) bool {
 			})
 		}
 	}
-	if !unique[profile] {
+	if !reserved && !unique[profile] {
 		return false
 	}
 	delete(unique, profile)
@@ -155,6 +166,9 @@ func requiresProfile(file, profile string, fixed map[string]bool) bool {
 			panic(err)
 		}
 		if without {
+			if reserved {
+				return true
+			}
 			continue
 		}
 		ctx.BuildTags = append(ctx.BuildTags, profile)
@@ -162,7 +176,7 @@ func requiresProfile(file, profile string, fixed map[string]bool) bool {
 		if err != nil {
 			panic(err)
 		}
-		if with {
+		if with && !selected {
 			return true
 		}
 	}
@@ -194,13 +208,19 @@ func checkHidden(active map[string]string, tag string) {
 			}
 			return nil
 		}
-		if _, ok := active[file]; ok || !strings.HasSuffix(name, "_test.go") {
+		if !strings.HasSuffix(name, "_test.go") || strings.HasPrefix(name, ".") || strings.HasPrefix(name, "_") {
 			return nil
 		}
-		if requiresProfile(file, tag, fixed) {
-			if names := declarations(file); len(names) > 0 {
-				return fmt.Errorf("unselected tagged suite in %s: %v", file, names)
+		_, selected := active[file]
+		names := declarations(file)
+		reserved := false
+		for _, name := range names {
+			if reservedProfile(name) == tag {
+				reserved = true
 			}
+		}
+		if len(names) > 0 && (!selected || reserved) && missed(file, tag, fixed, reserved, selected) {
+			return fmt.Errorf("unselected tagged suite in %s: %v", file, names)
 		}
 		return nil
 	})
@@ -221,6 +241,10 @@ func main() {
 	for file, pkg := range active {
 		_, common := ordinary[file]
 		for _, name := range declarations(file) {
+			if profile := reservedProfile(name); profile != "" && profile != tag {
+				fmt.Fprintf(os.Stderr, "unselected tagged suite: %s requires %s in %s\n", name, profile, file)
+				os.Exit(1)
+			}
 			fmt.Println(pkg, name, common)
 		}
 	}

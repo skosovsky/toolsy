@@ -65,6 +65,10 @@ def check(state, version, mode, temp):
     proxy = temp / "proxy"
     dirs = [Path(d) for d in (state / "modules").read_text().splitlines()]
     paths = (state / "module-paths").read_text().splitlines()
+    if (not dirs or dirs[0] != Path(".") or not paths or not paths[0]
+            or len(set(dirs)) != len(dirs) or len(set(paths)) != len(paths)
+            or paths != [paths[0], *(paths[0] + "/" + str(d) for d in dirs[1:])]):
+        sys.exit("invalid module path inventory")
     modules = dict(zip(paths, dirs, strict=True))
     os.environ.update(GOENV="off", GOWORK="off", GOFLAGS="-modcacherw", GONOPROXY="none",
                       GOPATH=str(temp / "go"), GOCACHE=str(temp / "build"),

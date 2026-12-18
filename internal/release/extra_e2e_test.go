@@ -275,6 +275,13 @@ func TestE2EReleaseRejectsIncompleteInventory(t *testing.T) {
 		t.Fatal(out)
 	}
 	record := filepath.Join(f.repo, ".git/library-releases/active")
+	paths := filepath.Join(record, "module-paths")
+	saved := read(t, paths)
+	write(t, paths, []byte("example.invalid/fixture\nexample.invalid/fixture\n"))
+	if out, err := f.invoke(t, "inspect"); err == nil || !strings.Contains(out, "source module paths changed") {
+		t.Fatalf("duplicate module path accepted: %s", out)
+	}
+	write(t, paths, saved)
 	refs := filepath.Join(record, "refs")
 	original := read(t, refs)
 	write(t, refs, nil)
