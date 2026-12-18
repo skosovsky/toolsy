@@ -136,3 +136,7 @@ Migrate references and both bindings together while writers are stopped.
 The root and every view share a single admission boundary and drain signal.
 A canceled Shutdown stops waiting, keeps admission closed and lets another
 caller wait for the same outstanding executions.
+
+View identity strings must be valid UTF-8 before hashing. Stored bindings
+and views reject malformed UTF-8 and unpaired surrogate escapes before JSON
+decoding can replace them with U+FFFD. A literal U+FFFD remains valid.

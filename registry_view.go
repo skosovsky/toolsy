@@ -10,6 +10,7 @@ import (
 	"hash"
 	"iter"
 	"slices"
+	"unicode/utf8"
 )
 
 // RegistryViewSpec describes a durable capability view over a root registry.
@@ -289,6 +290,9 @@ func (s RegistryViewSnapshot) validateIdentity() error {
 // identified view. Decode into fresh storage so omitted fields cannot inherit
 // an earlier list or ID from a reused destination.
 func (s *RegistryViewSnapshot) UnmarshalJSON(data []byte) error {
+	if !validBindingUnicode(data) {
+		return newRegistryViewSnapshotMismatchError("invalid Unicode", "view")
+	}
 	var next RegistryViewSnapshot
 	if err := decodeSnapshotObject(data, map[string]any{
 		"id": &next.ID, "tool_names": &next.ToolNames, "required_tool_names": &next.RequiredToolNames,
@@ -306,7 +310,23 @@ func (s *RegistryViewSnapshot) UnmarshalJSON(data []byte) error {
 	return nil
 }
 
+func validViewStrings(values []string) bool {
+	for _, value := range values {
+		if !utf8.ValidString(value) {
+			return false
+		}
+	}
+	return true
+}
+
 func registryViewSnapshotID(snapshot RegistryViewSnapshot) (string, error) {
+	// encoding/json replaces malformed bytes with U+FFFD. Reject them before
+	// hashing so different byte strings cannot acquire the same identity.
+	if !utf8.ValidString(snapshot.Owner) || !utf8.ValidString(snapshot.Reason) ||
+		!utf8.ValidString(snapshot.ManifestDigest) || !utf8.ValidString(snapshot.PolicyDigest) ||
+		!validViewStrings(snapshot.ToolNames) || !validViewStrings(snapshot.RequiredToolNames) {
+		return "", newRegistryViewSnapshotMismatchError("invalid UTF-8", "view")
+	}
 	snapshot.ID = ""
 	payload, err := json.Marshal(snapshot)
 	if err != nil {

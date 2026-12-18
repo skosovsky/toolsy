@@ -478,3 +478,55 @@ func TestViewShutdownWaitsForAfterHook(t *testing.T) {
 		})
 	}
 }
+
+func TestViewIdentityRequiresUnicode(t *testing.T) {
+	// Arrange.
+	reg, _ := payRegistry(t)
+	invalid := string([]byte{0xff})
+	view, err := reg.View(RegistryViewSpec{Owner: "�", Reason: "�"})
+	require.NoError(t, err)
+	session, err := view.NewSession()
+	require.NoError(t, err)
+	saved, err := session.ExportCheckpoint()
+	require.NoError(t, err)
+	raw, err := json.Marshal(view.Snapshot())
+	require.NoError(t, err)
+	// Act / Assert. Corrupt input must not collapse to a real replacement rune.
+	for _, spec := range []RegistryViewSpec{{Owner: invalid}, {Reason: invalid}} {
+		_, err = reg.View(spec)
+		require.Error(t, err)
+	}
+	for _, field := range []string{"owner", "reason"} {
+		bad := saved
+		if field == "owner" {
+			bad.Binding.View.Owner = invalid
+		} else {
+			bad.Binding.View.Reason = invalid
+		}
+		_, err = reg.RestoreView(bad.Binding.View, nil)
+		require.Error(t, err)
+		_, err = view.NewSessionFromCheckpoint(bad)
+		require.Error(t, err)
+	}
+	for _, bad := range []string{invalid, `\ud800`, `\uDC00`} {
+		wire := strings.Replace(string(raw), "�", bad, 1)
+		var restored RegistryViewSnapshot
+		require.Error(t, json.Unmarshal([]byte(wire), &restored))
+	}
+}
+
+func TestViewIdentityUnicodeRoundTrip(t *testing.T) {
+	// Arrange.
+	reg, _ := payRegistry(t)
+	view, err := reg.View(RegistryViewSpec{Owner: "�🙂", Reason: `\ud800`})
+	require.NoError(t, err)
+	raw, err := json.Marshal(view.Snapshot())
+	require.NoError(t, err)
+	wire := strings.Replace(string(raw), "�🙂", `\ufffd\uD83D\ude42`, 1)
+	// Act.
+	var restored RegistryViewSnapshot
+	err = json.Unmarshal([]byte(wire), &restored)
+	// Assert.
+	require.NoError(t, err)
+	require.Equal(t, view.Snapshot(), restored)
+}

@@ -6,6 +6,9 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strconv"
+	"unicode/utf16"
+	"unicode/utf8"
 )
 
 // sessionConfiguration is immutable after publication. All entry points capture
@@ -67,10 +70,50 @@ func decodeSnapshotObject(data []byte, fields map[string]any) error {
 	return err
 }
 
+// encoding/json silently repairs invalid UTF-8 and lone UTF-16 surrogates.
+// Only inspect identity metadata. The payload belongs to the host codec.
+func validBindingUnicode(data []byte) bool {
+	if !utf8.Valid(data) {
+		return false
+	}
+	for i := 0; i < len(data); i++ {
+		if data[i] != '\\' {
+			continue
+		}
+		if i+1 >= len(data) || data[i+1] != 'u' {
+			i++
+			continue
+		}
+		unit := bindingCodeUnit(data[i:])
+		if utf16.IsSurrogate(unit) {
+			if i+12 > len(data) || utf16.DecodeRune(unit, bindingCodeUnit(data[i+6:])) == utf8.RuneError {
+				return false
+			}
+			i += 6
+		}
+		i += 5
+	}
+	return true
+}
+
+func bindingCodeUnit(data []byte) rune {
+	if len(data) < 6 || data[0] != '\\' || data[1] != 'u' {
+		return utf8.RuneError
+	}
+	code, err := strconv.ParseUint(string(data[2:6]), 16, 16)
+	if err != nil {
+		return utf8.RuneError
+	}
+	return rune(code)
+}
+
 // Keep the strict decoder local to persisted checkpoints and state snapshots.
 type storedBinding SessionBinding
 
 func (b *storedBinding) UnmarshalJSON(data []byte) error {
+	if !validBindingUnicode(data) {
+		return NewValidationError("invalid binding Unicode")
+	}
 	var next storedBinding
 	if err := decodeSnapshotObject(data, map[string]any{
 		"view": &next.View, "tool_names": &next.ToolNames, "manifest_digest": &next.ManifestDigest,
