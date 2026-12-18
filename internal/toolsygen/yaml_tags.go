@@ -1,9 +1,12 @@
 package toolsygen
 
 import (
+	"bytes"
+	"encoding/binary"
 	"errors"
 	"fmt"
 	"strings"
+	"unicode/utf16"
 
 	"go.yaml.in/yaml/v4"
 )
@@ -21,7 +24,7 @@ func (r *yamlTagReader) check(data []byte, node *yaml.Node) error {
 		return nil
 	}
 	if r.line == 0 {
-		source := strings.TrimPrefix(string(data), "\uFEFF")
+		source := yamlSourceText(data)
 		yamlBreaks := strings.NewReplacer("\r\n", "\n", "\r", "\n", "\u0085", "\n", "\u2028", "\n", "\u2029", "\n")
 		r.rest = yamlBreaks.Replace(source)
 		r.line, r.column = 1, 1
@@ -79,4 +82,24 @@ func hasTagDirective(s string) bool {
 		}
 	}
 	return false
+}
+
+// yaml.Load has already validated the encoding. Match its BOM handling so
+// that the source cursor counts code points in the same text as the parser.
+func yamlSourceText(data []byte) string {
+	var order binary.ByteOrder
+	switch {
+	case bytes.HasPrefix(data, []byte{0xff, 0xfe}):
+		order = binary.LittleEndian
+	case bytes.HasPrefix(data, []byte{0xfe, 0xff}):
+		order = binary.BigEndian
+	default:
+		return strings.TrimPrefix(string(data), "\uFEFF")
+	}
+	data = data[2:]
+	units := make([]uint16, len(data)/2)
+	for i := range units {
+		units[i] = order.Uint16(data[i*2:])
+	}
+	return string(utf16.Decode(units))
 }

@@ -90,7 +90,8 @@ byte cap. YAML accepts only JSON-compatible scalar tags, string mapping keys and
 Write explicit core tags as `!!map`, `!!str` and so on, or use their full
 `!<tag:yaml.org,2002:map>` form. Local URIs such as `!<!!map>` and custom
 tag handles are outside the manifest subset. Omit `%TAG` directives when
-using explicit tags. Numeric lexemes are preserved without float64 conversion. No external references are resolved. Handler and credentials remain
+using explicit tags. Tag checks apply equally to UTF-8 and BOM-marked UTF-16
+(little or big endian). Numeric lexemes are preserved without float64 conversion. No external references are resolved. Handler and credentials remain
 host responsibilities; a generated tool grants no business authority.
 
 
