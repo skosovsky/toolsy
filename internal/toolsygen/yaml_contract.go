@@ -20,14 +20,24 @@ func decodeYAMLManifest(data []byte) (any, error) {
 	if err := yaml.Load(data, &node); err != nil {
 		return nil, err
 	}
-	nodes := 0
-	return yamlJSONValue(&node, 0, &nodes)
+	var decoder yamlManifestDecoder
+	decoder.source = data
+	return decoder.value(&node, 0)
 }
 
-func yamlJSONValue(node *yaml.Node, depth int, nodes *int) (any, error) {
-	*nodes++
-	if depth > 128 || *nodes > 100_000 {
+type yamlManifestDecoder struct {
+	source []byte
+	nodes  int
+	tags   yamlTagReader
+}
+
+func (d *yamlManifestDecoder) value(node *yaml.Node, depth int) (any, error) {
+	d.nodes++
+	if depth > 128 || d.nodes > 100_000 {
 		return nil, errors.New("manifest YAML exceeds depth/node limits")
+	}
+	if err := d.tags.check(d.source, node); err != nil {
+		return nil, err
 	}
 	switch node.Kind {
 	case yaml.StreamNode:
@@ -36,19 +46,19 @@ func yamlJSONValue(node *yaml.Node, depth int, nodes *int) (any, error) {
 		if len(node.Content) != 1 {
 			return nil, errors.New("manifest YAML must contain one document")
 		}
-		return yamlJSONValue(node.Content[0], depth+1, nodes)
+		return d.value(node.Content[0], depth+1)
 	case yaml.MappingNode:
 		if node.Tag != "!!map" {
 			return nil, fmt.Errorf("unsupported YAML mapping tag %q", node.Tag)
 		}
-		return yamlJSONMapping(node, depth, nodes)
+		return d.mapping(node, depth)
 	case yaml.SequenceNode:
 		if node.Tag != "!!seq" {
 			return nil, fmt.Errorf("unsupported YAML sequence tag %q", node.Tag)
 		}
 		out := make([]any, len(node.Content))
 		for i, child := range node.Content {
-			value, err := yamlJSONValue(child, depth+1, nodes)
+			value, err := d.value(child, depth+1)
 			if err != nil {
 				return nil, err
 			}
@@ -64,17 +74,20 @@ func yamlJSONValue(node *yaml.Node, depth int, nodes *int) (any, error) {
 	}
 }
 
-func yamlJSONMapping(node *yaml.Node, depth int, nodes *int) (any, error) {
+func (d *yamlManifestDecoder) mapping(node *yaml.Node, depth int) (any, error) {
 	out := make(map[string]any, len(node.Content)/2)
 	for i := 0; i < len(node.Content); i += 2 {
 		key := node.Content[i]
 		if key.Kind != yaml.ScalarNode || key.Tag != "!!str" {
 			return nil, errors.New("manifest YAML mapping keys must be strings")
 		}
+		if err := d.tags.check(d.source, key); err != nil {
+			return nil, err
+		}
 		if _, exists := out[key.Value]; exists {
 			return nil, fmt.Errorf("manifest YAML duplicate key %q", key.Value)
 		}
-		value, err := yamlJSONValue(node.Content[i+1], depth+1, nodes)
+		value, err := d.value(node.Content[i+1], depth+1)
 		if err != nil {
 			return nil, err
 		}

@@ -86,7 +86,11 @@ is accepted and remains distinguishable from omission. Adjacent minLength and
 minItems constraints reject empty values. Unknown schema keywords and unsupported
 nested schemas fail before any generated file is written. Limits are inherited
 from the shared JSON parser/compiler (depth 128, 100,000 nodes) and generator file
-byte cap. YAML accepts only JSON-compatible scalar tags, string mapping keys and finite numbers; aliases and custom tags are rejected. Numeric lexemes are preserved without float64 conversion. No external references are resolved. Handler and credentials remain
+byte cap. YAML accepts only JSON-compatible scalar tags, string mapping keys and finite numbers; aliases and custom tags are rejected.
+Write explicit core tags as `!!map`, `!!str` and so on, or use their full
+`!<tag:yaml.org,2002:map>` form. Local URIs such as `!<!!map>` and custom
+tag handles are outside the manifest subset. Omit `%TAG` directives when
+using explicit tags. Numeric lexemes are preserved without float64 conversion. No external references are resolved. Handler and credentials remain
 host responsibilities; a generated tool grants no business authority.
 
 
