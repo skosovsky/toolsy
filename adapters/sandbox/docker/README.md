@@ -84,6 +84,9 @@ A failed or cancelled create never proceeds to start. Without an ID the adapter
 cannot confirm removal and reports CleanupError for host reconciliation.
 ContainerLogs transfers an owned stream only on success. A transport error
 delivered with the last byte of a complete frame still fails the run.
+An interrupted log transport with an active caller is an infrastructure
+failure, including when a read times out. This does not authorize a retry.
+When the final read and output cap both fail, both diagnostics are retained.
 
 WithClient accepts the exported focused Client interface. It contains only daemon
 capability discovery and owned container lifecycle/log methods; the Moby SDK client

@@ -13,7 +13,9 @@ import (
 	"github.com/moby/moby/client"
 	"github.com/stretchr/testify/require"
 
+	"github.com/skosovsky/toolsy"
 	"github.com/skosovsky/toolsy/exectool"
+	"github.com/skosovsky/toolsy/textprocessor"
 )
 
 type profileClient struct {
@@ -342,6 +344,7 @@ func TestCreateOwnershipOnInterruption(t *testing.T) {
 		{"partial", "owned", false, failure, nil, failure},
 		{"cancel", "owned", true, context.Canceled, nil, context.Canceled},
 		{"late", "owned", true, nil, nil, context.Canceled},
+		{"competing deadlines", "owned", true, context.DeadlineExceeded, errors.New("remove failed"), context.Canceled},
 		{"cleanup", "owned", false, failure, errors.New("remove failed"), failure},
 		{"unknown", "", false, failure, nil, failure},
 		{"missing", "", false, nil, nil, exectool.ErrSandboxFailure},
@@ -373,4 +376,46 @@ func TestCreateOwnershipOnInterruption(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestTransportInterruptIsNotExecutionTimeout(t *testing.T) {
+	for _, cause := range []error{context.Canceled, context.DeadlineExceeded, exectool.ErrTimeout} {
+		t.Run(cause.Error(), func(t *testing.T) {
+			body := &failedCloseBody{Reader: &finalRead{data: muxLogs("ok", ""), err: cause}}
+			port := &failedCloseClient{body: body}
+			sb, err := New(WithClient(port))
+			require.NoError(t, err)
+			tool, err := exectool.New(sb)
+			require.NoError(t, err)
+			input := toolsy.ToolInput{ArgsJSON: []byte("{\"language\":\"bash\",\"code\":\"exit 0\"}")}
+
+			err = tool.Execute(t.Context(), toolsy.NewRunEnv(nil), input, func(toolsy.Chunk) error {
+				t.Fatal("unexpected result")
+				return nil
+			})
+
+			require.ErrorIs(t, err, exectool.ErrSandboxFailure)
+			require.NotErrorIs(t, err, cause)
+			te, ok := toolsy.AsToolError(err)
+			require.True(t, ok)
+			require.Equal(t, toolsy.CodeInternal, te.Code)
+			require.False(t, te.Retryable)
+			require.True(t, port.removed)
+		})
+	}
+}
+
+func TestOverflowAlsoRetainsFinalReadError(t *testing.T) {
+	fault := errors.New("lost transport")
+	body := &failedCloseBody{Reader: &finalRead{data: muxLogs("xx", ""), err: fault}}
+	policy := DefaultPolicy()
+	policy.OutputBytes = 1
+	sb, err := New(WithClient(&failedCloseClient{body: body}), WithPolicy(policy))
+	require.NoError(t, err)
+
+	result, err := sb.Run(t.Context(), exectool.RunRequest{Language: "bash"})
+
+	require.ErrorIs(t, err, fault)
+	require.ErrorIs(t, err, textprocessor.ErrReadLimitExceeded)
+	require.Empty(t, result.Stdout)
 }

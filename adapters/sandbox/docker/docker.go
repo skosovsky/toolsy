@@ -28,13 +28,14 @@ const (
 )
 
 func classifySetupError(runCtx context.Context, err error, op string) error {
-	if runCtx.Err() == context.DeadlineExceeded ||
-		errors.Is(err, context.DeadlineExceeded) ||
-		errors.Is(err, exectool.ErrTimeout) {
-		return exectool.ErrTimeout
+	if cause := runCtx.Err(); cause != nil {
+		if errors.Is(cause, context.DeadlineExceeded) {
+			return exectool.ErrTimeout
+		}
+		return cause
 	}
-	if runCtx.Err() != nil {
-		return runCtx.Err()
+	if errors.Is(err, context.DeadlineExceeded) || errors.Is(err, exectool.ErrTimeout) {
+		return exectool.ErrTimeout
 	}
 	if errors.Is(err, context.Canceled) {
 		return context.Canceled
@@ -482,6 +483,11 @@ func (r *frameReader) Read(p []byte) (int, error) {
 		return 0, r.terminal
 	}
 	n, err := r.source.Read(p)
+	// A transport timeout is not an execution timeout. Keep it separate
+	// from a simultaneous output limit reported by the destination.
+	if logInterrupted(err) {
+		err = collectionFailure(err)
+	}
 	r.terminal = err
 	return n, err
 }
@@ -489,9 +495,18 @@ func (r *frameReader) Read(p []byte) (int, error) {
 // demuxLogs rejects partial headers/payloads: Docker's StdCopy treats a short final header as EOF.
 func demuxLogs(stream io.Reader, stdout, stderr io.Writer) error {
 	src := &frameReader{source: stream, terminal: nil}
+	err := src.copyFrames(stdout, stderr)
+	// Preserve the underlying read failure when framing or writing also fails.
+	if src.terminal != nil && !errors.Is(src.terminal, io.EOF) && !errors.Is(err, src.terminal) {
+		return errors.Join(err, src.terminal)
+	}
+	return err
+}
+
+func (r *frameReader) copyFrames(stdout, stderr io.Writer) error {
 	var header [8]byte
 	for {
-		n, err := io.ReadFull(src, header[:])
+		n, err := io.ReadFull(r, header[:])
 		if err == io.EOF && n == 0 {
 			return nil
 		}
@@ -511,7 +526,7 @@ func demuxLogs(stream io.Reader, stdout, stderr io.Writer) error {
 			return fmt.Errorf("invalid log stream %d", header[0])
 		}
 		size := int64(binary.BigEndian.Uint32(header[4:]))
-		if _, err := io.CopyN(dst, src, size); err != nil {
+		if _, err := io.CopyN(dst, r, size); err != nil {
 			return fmt.Errorf("incomplete log payload: %w", err)
 		}
 	}
@@ -531,8 +546,12 @@ func daemonSeccomp(options []string) bool {
 	return found
 }
 
+func logInterrupted(err error) bool {
+	return toolsy.IsContextInterrupt(err) || errors.Is(err, exectool.ErrTimeout)
+}
+
 func collectionFailure(err error) error {
-	if toolsy.IsContextInterrupt(err) {
+	if logInterrupted(err) {
 		return fmt.Errorf("%w: log collection interrupted: %v", exectool.ErrSandboxFailure, err.Error())
 	}
 	return fmt.Errorf("%w: log collection: %w", exectool.ErrSandboxFailure, err)
