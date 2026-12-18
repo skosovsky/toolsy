@@ -84,7 +84,11 @@ search descriptor. A pure host function measures that projection. The full
 baseline must fit in its entirety. An optional match that does not fit is
 skipped and sets a budget flag. No matches means zero hits even with pins.
 
-Lowercase and split on all but Unicode letters, digits and underscore.
+For tags, descriptions and top-level property keys, lowercase and split on
+all but Unicode letters, digits and underscore. For exact names use the
+original case and keep periods and hyphens inside tokens. Also compare the
+entire trimmed query as a literal for other host naming conventions.
+Property keys come from the JSON representation regardless of Go map type.
 Count each distinct query term once per field. Local scoring adds 100 for a
 whole name token, 8 per matching tag word, 3 per description word and 2 per
 top-level parameter name. Tag scoring uses only the tag term. Drop zero scores.
@@ -181,3 +185,11 @@ or effect already admitted. For concurrent revocation use a host dispatch
 gate or an authoritative policy at the effect boundary. MCP import still
 fetches the whole bounded catalog. SDK cache freshness and the importer’s
 last generation check do not replace host authorization.
+
+The initial fixture run used lowercase word tokens for all fields. Review
+identified collisions with dotted and hyphenated local names and a Go map
+type assumption for schema properties. The literal-name and JSON-key rules
+above were fixed before repeating the same rows. Neither the labels nor the
+weights changed. The MCP host invalidates its current binding and increments
+the grant revision on every role assignment, even when returning to an
+earlier role. Use the host setter for all role changes.

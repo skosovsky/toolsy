@@ -2,6 +2,7 @@ package recipe
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"slices"
 	"strings"
@@ -79,9 +80,26 @@ type entry struct {
 	tags, description, parameters terms
 }
 
-func indexEntry(m toolsy.ToolManifest) entry {
+func literalNames(query string) terms {
+	names := terms{strings.TrimSpace(query): true}
+	for _, token := range strings.FieldsFunc(query, func(r rune) bool {
+		return !unicode.IsLetter(r) && !unicode.IsDigit(r) && r != '_' && r != '.' && r != '-'
+	}) {
+		names[token] = true
+	}
+	return names
+}
+
+func indexEntry(m toolsy.ToolManifest) (entry, error) {
 	params := make(terms)
-	properties, _ := m.Parameters["properties"].(map[string]any)
+	encoded, err := json.Marshal(m.Parameters["properties"])
+	if err != nil {
+		return entry{}, ErrUnavailable
+	}
+	var properties map[string]json.RawMessage
+	if err = json.Unmarshal(encoded, &properties); err != nil {
+		return entry{}, ErrUnavailable
+	}
 	for k := range properties {
 		for term := range words(k) {
 			params[term] = true
@@ -92,7 +110,7 @@ func indexEntry(m toolsy.ToolManifest) entry {
 		tags:        words(strings.Join(m.Tags, " ")),
 		description: words(m.Description),
 		parameters:  params,
-	}
+	}, nil
 }
 
 // Catalog is a per-principal host example. Discard it on any invalidation.
@@ -143,7 +161,11 @@ func NewCatalog(
 		if !ok {
 			return nil, ErrUnavailable
 		}
-		c.entries = append(c.entries, indexEntry(m))
+		item, indexErr := indexEntry(m)
+		if indexErr != nil {
+			return nil, indexErr
+		}
+		c.entries = append(c.entries, item)
 	}
 	if len(c.entries) != len(c.names) {
 		return nil, ErrUnavailable
@@ -208,7 +230,7 @@ type ranked struct {
 	score int
 }
 
-func (e entry) rank(mode Strategy, q terms) ranked {
+func (e entry) rank(mode Strategy, q, names terms) ranked {
 	r := ranked{hit: Hit{Name: e.name, Reason: "full"}, score: 0}
 	if mode == Full {
 		return r
@@ -222,7 +244,7 @@ func (e entry) rank(mode Strategy, q terms) ranked {
 			r.hit.Reason = why
 		}
 	}
-	if mode == Local && q[strings.ToLower(e.name)] {
+	if mode == Local && names[e.name] {
 		add(nameWeight, "name")
 	}
 	for term := range q {
@@ -241,12 +263,13 @@ func (e entry) rank(mode Strategy, q terms) ranked {
 
 func (c *Catalog) matches(mode Strategy, query string, pins []string) []ranked {
 	q := words(query)
+	names := literalNames(query)
 	var out []ranked
 	for _, e := range c.entries {
 		if slices.Contains(pins, e.name) {
 			continue
 		}
-		r := e.rank(mode, q)
+		r := e.rank(mode, q, names)
 		if r.score > 0 || mode == Full {
 			out = append(out, r)
 		}

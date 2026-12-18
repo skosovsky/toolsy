@@ -175,7 +175,7 @@ func TestRankReasonsAndSchemaOwnership(t *testing.T) {
 	require.NoError(t, err)
 	b := Budget{Count: 6, Bytes: 4096, Cost: wireSize}
 	// Act.
-	result, err := index.Select(ctx, Local, "NEEDLE needle", nil, b)
+	result, err := index.Select(ctx, Local, "needle needle", nil, b)
 	tied, tieErr := index.Select(ctx, Local, "duplicate", nil, b)
 	schema, schemaErr := index.Schema(ctx, "parameter")
 	// Assert.
@@ -192,4 +192,41 @@ func TestRankReasonsAndSchemaOwnership(t *testing.T) {
 	again, err := index.Schema(ctx, "parameter")
 	require.NoError(t, err)
 	require.Contains(t, again.InputSchema, "properties")
+}
+
+func TestQualifiedNameAndTypedProperties(t *testing.T) {
+	// Arrange.
+	names := []string{"report", "daily", "report.daily", "report-daily", "Report.daily", "invoice"}
+	var tools []toolsy.Tool
+	for _, name := range names {
+		m := toolsy.ToolManifest{Name: name, Description: "same"}
+		if name == "invoice" {
+			m.Parameters = map[string]any{
+				"type":       "object",
+				"properties": map[string]map[string]any{"invoice_id": {"type": "string"}},
+			}
+		}
+		tools = append(tools, &testutil.MockTool{ManifestVal: m})
+	}
+	reg, err := toolsy.NewRegistry(tools...)
+	require.NoError(t, err)
+	view, err := reg.View(toolsy.RegistryViewSpec{ToolNames: names})
+	require.NoError(t, err)
+	a := Access{
+		Key:  CatalogKey{Source: "local", Generation: 1, Revision: "1", Role: "analyst", Snapshot: view.Snapshot().ID},
+		Show: names,
+	}
+	idx, err := NewCatalog(t.Context(), view, a.Key, func(context.Context) (Access, error) { return a, nil })
+	require.NoError(t, err)
+	for query, want := range map[string]Hit{
+		"show report.daily": {"report.daily", "name"}, "report-daily": {"report-daily", "name"}, "Report.daily": {"Report.daily", "name"}, "invoice_id": {"invoice", "parameter"},
+	} {
+		// Act.
+		found, findErr := idx.Select(t.Context(), Local, query, nil, Budget{Count: 1, Bytes: 4096, Cost: wireSize})
+		// Assert.
+		require.NoError(t, findErr)
+		if !slices.Equal(found.Hits, []Hit{want}) {
+			t.Errorf("%s: got %v, want %v", query, found.Hits, want)
+		}
+	}
 }

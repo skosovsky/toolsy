@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"strconv"
 	"sync/atomic"
 
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
@@ -18,6 +19,7 @@ import (
 // A single host goroutine owns Discover, Updates and all decisions. The SDK
 // may enqueue invalidations concurrently. Never share this queue with a reader.
 type host struct {
+	revision     uint64
 	fixture      *sdk.Server
 	importer     *bridge.Importer
 	source, role string
@@ -87,6 +89,13 @@ func (h *host) allowed() []string {
 	return []string{}
 }
 
+// All grant changes go through this method, including a return to a prior role.
+func (h *host) setRole(role string) {
+	h.current = recipe.CatalogKey{}
+	h.revision++
+	h.role = role
+}
+
 func (h *host) access(context.Context) (recipe.Access, error) {
 	for {
 		select {
@@ -97,6 +106,7 @@ func (h *host) access(context.Context) (recipe.Access, error) {
 			}
 		default:
 			if h.importer.Err() != nil || h.role != h.current.Role || h.current.Source != h.source {
+				h.current = recipe.CatalogKey{}
 				return recipe.Access{}, recipe.ErrUnavailable
 			}
 			return recipe.Access{Key: h.current, Show: h.allowed(), Step: h.allowed()}, nil
@@ -122,7 +132,7 @@ func (h *host) rebuild(ctx context.Context) (*bound, error) {
 		Source:     snapshot.Identity,
 		Generation: snapshot.Generation,
 		Role:       h.role,
-		Revision:   "fixture-v1",
+		Revision:   strconv.FormatUint(h.revision, 10),
 		Snapshot:   view.Snapshot().ID,
 	}
 	catalog, err := recipe.NewCatalog(ctx, view, h.current, h.access)

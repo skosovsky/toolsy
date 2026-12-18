@@ -48,7 +48,7 @@ func TestSourceAndGeneration(t *testing.T) {
 	require.Zero(t, east.Load())
 	require.NoError(t, current.read(ctx))
 	require.EqualValues(t, 1, east.Load())
-	left.role = "guest"
+	left.setRole("guest")
 	checkRejected(t, current)
 	require.EqualValues(t, 1, east.Load())
 }
@@ -100,4 +100,29 @@ func TestRebuildAfterNotification(t *testing.T) {
 	require.Equal(t, []string{"east_report"}, all.Names)
 	require.ErrorIs(t, current.catalog.Admit(ctx, "private"), recipe.ErrUnavailable)
 	require.Zero(t, calls.Load())
+}
+
+func TestReturningRoleNeedsFreshCatalog(t *testing.T) {
+	// Arrange.
+	ctx := t.Context()
+	var effects atomic.Int32
+	h, closeHost, err := connect(ctx, "east", &effects)
+	require.NoError(t, err)
+	defer closeHost()
+	before, err := h.rebuild(ctx)
+	require.NoError(t, err)
+	revision := h.current.Revision
+	// Act.
+	h.setRole("guest")
+	checkRejected(t, before)
+	h.setRole("analyst")
+	// Assert.
+	checkRejected(t, before)
+	fresh, err := h.rebuild(ctx)
+	require.NoError(t, err)
+	require.NotEqual(t, revision, h.current.Revision)
+	checkRejected(t, before)
+	require.Zero(t, effects.Load())
+	require.NoError(t, fresh.read(ctx))
+	require.EqualValues(t, 1, effects.Load())
 }
