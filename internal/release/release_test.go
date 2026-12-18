@@ -61,6 +61,10 @@ modules:
 	)
 	command(t, repo, nil, "git", "add", ".")
 	command(t, repo, nil, "git", "commit", "--no-gpg-sign", "--quiet", "-m", "fixture")
+	if command(t, repo, nil, "git", "remote", "get-url", "--all", "origin") != remote ||
+		command(t, repo, nil, "git", "remote", "get-url", "--push", "--all", "origin") != remote {
+		t.Fatal("fixture destination changed before initial push")
+	}
 	command(t, repo, nil, "git", "push", "--no-signed", "origin", "main")
 	initialRefs := command(t, repo, nil, "git", "ls-remote", "--refs", remote)
 	write(t, filepath.Join(repo, "source.txt"), []byte("unpublished source\n"))
@@ -78,7 +82,7 @@ func (f releaseFixture) invoke(t *testing.T, args ...string) (string, error) {
 	cmd := exec.CommandContext(ctx, "bash", append([]string{"scripts/release.sh"}, args...)...)
 	isolateProcess(cmd)
 	cmd.Dir = f.repo
-	cmd.Env = append(os.Environ(), "GOWORK=off", "GONOSUMDB=example.invalid/*")
+	cmd.Env = append(fixtureEnv(), "GONOSUMDB=example.invalid/*")
 	cmd.Stdin = strings.NewReader(releaseAnswer())
 	cmd.WaitDelay = 5 * time.Second
 	out, err := cmd.CombinedOutput()

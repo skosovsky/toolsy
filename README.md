@@ -7,6 +7,10 @@ Universal AI Tool Engine for Go: build tools from typed handlers, expose JSON Sc
 
 Go 1.27.5+ · [License](LICENSE)
 
+When upgrading, rebuild applications, workers and `toolsy-gen` with Go 1.27.5
+or later. Follow the [v0.21.0 migration checklist](docs/releases/v0.21.0/NOTICE.md)
+before restarting workers that share a journal.
+
 ## Quick start
 
 For ordinary host execution with bound approval and durable replay, see

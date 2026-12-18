@@ -24,6 +24,8 @@ import (
 	"github.com/skosovsky/toolsy/textprocessor"
 )
 
+const jsonNull = "null"
+
 // Result describes files produced by a generator run.
 type Result struct {
 	Files []string
@@ -642,7 +644,7 @@ func mapNullableGoType(
 	}
 	var base string
 	for _, typ := range types {
-		if typ == "null" {
+		if typ == jsonNull {
 			continue
 		}
 		str, ok := typ.(string)
@@ -771,7 +773,7 @@ func schemaBaseType(raw map[string]any) string {
 	typ, _ := raw["type"].(string)
 	if types, ok := raw["type"].([]any); ok {
 		for _, candidate := range types {
-			if candidate != "null" {
+			if candidate != jsonNull {
 				typ, _ = candidate.(string)
 			}
 		}

@@ -20,6 +20,23 @@ func repoRoot(t *testing.T) string {
 	return root
 }
 
+// fixtureEnv keeps local repository settings but isolates child processes
+// from inherited Git selectors, signing settings, hooks and URL rewrites.
+func fixtureEnv() []string {
+	env := make([]string, 0, len(os.Environ())+12)
+	for _, entry := range os.Environ() {
+		if !strings.HasPrefix(entry, "GIT_") {
+			env = append(env, entry)
+		}
+	}
+	return append(env, "GOWORK=off", "GIT_ALLOW_PROTOCOL=https:file",
+		"GIT_CONFIG_GLOBAL="+os.DevNull, "GIT_CONFIG_NOSYSTEM=1",
+		"GIT_CONFIG_COUNT=3",
+		"GIT_CONFIG_KEY_0=commit.gpgSign", "GIT_CONFIG_VALUE_0=false",
+		"GIT_CONFIG_KEY_1=tag.gpgSign", "GIT_CONFIG_VALUE_1=false",
+		"GIT_CONFIG_KEY_2=push.gpgSign", "GIT_CONFIG_VALUE_2=false")
+}
+
 func command(t *testing.T, dir string, env []string, argv ...string) string {
 	t.Helper()
 	if argv[0] == "git" {
@@ -32,7 +49,7 @@ func command(t *testing.T, dir string, env []string, argv ...string) string {
 	cmd := exec.CommandContext(ctx, argv[0], argv[1:]...)
 	isolateProcess(cmd)
 	cmd.Dir = dir
-	cmd.Env = append(append(os.Environ(), "GOWORK=off"), env...)
+	cmd.Env = append(fixtureEnv(), env...)
 	cmd.WaitDelay = 5 * time.Second
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr

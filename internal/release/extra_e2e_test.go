@@ -331,19 +331,7 @@ func TestE2EReleasePreflightFiles(t *testing.T) {
 		t.Run(mode, func(t *testing.T) {
 			// Arrange.
 			f := newReleaseFixture(t)
-			if mode == "symlink" || mode == "license" {
-				name := "go.sum"
-				if mode == "license" {
-					name = "LICENSE"
-				} else if err := os.Remove(filepath.Join(f.repo, name)); err != nil {
-					t.Fatal(err)
-				}
-				if err := os.Symlink("go.mod", filepath.Join(f.repo, name)); err != nil {
-					t.Fatal(err)
-				}
-			} else {
-				write(t, filepath.Join(f.repo, ".gitattributes"), []byte("/fixture.go export-ignore\n"))
-			}
+			prepareInvalidExport(t, f.repo, mode)
 			command(t, f.repo, nil, "git", "add", ".")
 			command(t, f.repo, nil, "git", "commit", "--no-gpg-sign", "-m", mode)
 			// Act.
@@ -358,5 +346,22 @@ func TestE2EReleasePreflightFiles(t *testing.T) {
 				t.Fatalf("preflight left release state: %v %v", entries, err)
 			}
 		})
+	}
+}
+
+func prepareInvalidExport(t *testing.T, repo, mode string) {
+	t.Helper()
+	if mode == "symlink" || mode == "license" {
+		name := "go.sum"
+		if mode == "license" {
+			name = "LICENSE"
+		} else if err := os.Remove(filepath.Join(repo, name)); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Symlink("go.mod", filepath.Join(repo, name)); err != nil {
+			t.Fatal(err)
+		}
+	} else {
+		write(t, filepath.Join(repo, ".gitattributes"), []byte("/fixture.go export-ignore\n"))
 	}
 }

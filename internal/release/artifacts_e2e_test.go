@@ -5,6 +5,7 @@ package release_test
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/url"
 	"os"
@@ -112,6 +113,12 @@ func consume(t *testing.T, version string, env []string, paths []string) {
 func checkResolvedModules(t *testing.T, dir string, env []string, paths []string, version string) {
 	t.Helper()
 	listed := command(t, dir, env, "go", "list", "-m", "-json", "all")
+	if err := validateResolution(listed, paths, version); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func validateResolution(listed string, paths []string, version string) error {
 	decoder := json.NewDecoder(strings.NewReader(listed))
 	seen := map[string]bool{}
 	for decoder.More() {
@@ -121,19 +128,46 @@ func checkResolvedModules(t *testing.T, dir string, env []string, paths []string
 			Replace any    `json:"Replace"`
 		}
 		if err := decoder.Decode(&m); err != nil {
-			t.Fatal(err)
+			return err
+		}
+		if m.Replace != nil {
+			return fmt.Errorf("unexpected replacement for %s", m.Path)
 		}
 		for _, path := range paths {
 			if m.Path == path {
-				if m.Version != version || m.Replace != nil {
-					t.Fatalf("wrong resolved dependency %+v", m)
+				if m.Version != version {
+					return fmt.Errorf("wrong resolved dependency %+v", m)
 				}
 				seen[path] = true
 			}
 		}
 	}
 	if len(seen) != len(paths) {
-		t.Fatal("missing published modules")
+		return errors.New("missing published modules")
+	}
+	return nil
+}
+
+func TestE2EConsumerResolution(t *testing.T) {
+	// Arrange.
+	const core = `{"Path":"example.invalid/core","Version":"v1.0.0"}`
+	const replacement = `{"Path":"golang.org/x/text","Replace":{"Dir":"../other"}}`
+	for _, tc := range []struct {
+		name, listed string
+	}{
+		{"missing", `{"Path":"example.invalid/other"}`},
+		{"wrong version", `{"Path":"example.invalid/core","Version":"v1.1.0"}`},
+		{"direct replacement", `{"Path":"example.invalid/core","Version":"v1.0.0","Replace":{}}`},
+		{"transitive replacement", core + "\n" + replacement},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			// Act.
+			err := validateResolution(tc.listed, []string{"example.invalid/core"}, "v1.0.0")
+			// Assert.
+			if err == nil {
+				t.Fatal("invalid consumer resolution accepted")
+			}
+		})
 	}
 }
 

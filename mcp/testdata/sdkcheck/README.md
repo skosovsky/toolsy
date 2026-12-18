@@ -1,7 +1,7 @@
 # SDK-only characterization fixture
 
-Run GOWORK=off go test -race -count=1 ./... here. This module imports only the
-published SDK v1.8.0; it has no toolsy or SDK replace directives.
+Run GOWORK=off go test -race -count=1 ./... here. The [module manifest](go.mod) pins the SDK and OAuth dependency. This fixture
+has no Toolsy dependency and no replacement directives.
 
 Assertions intentionally describe known SDK limitations, not the desired upstream
 contract. See ../../README.md for numeric/raw/unknown-field/cache/lifecycle

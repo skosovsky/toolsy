@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"math/big"
+	"regexp"
 	"strings"
 
 	"go.yaml.in/yaml/v4"
@@ -37,8 +38,14 @@ func yamlJSONValue(node *yaml.Node, depth int, nodes *int) (any, error) {
 		}
 		return yamlJSONValue(node.Content[0], depth+1, nodes)
 	case yaml.MappingNode:
+		if node.Tag != "!!map" {
+			return nil, fmt.Errorf("unsupported YAML mapping tag %q", node.Tag)
+		}
 		return yamlJSONMapping(node, depth, nodes)
 	case yaml.SequenceNode:
+		if node.Tag != "!!seq" {
+			return nil, fmt.Errorf("unsupported YAML sequence tag %q", node.Tag)
+		}
 		out := make([]any, len(node.Content))
 		for i, child := range node.Content {
 			value, err := yamlJSONValue(child, depth+1, nodes)
@@ -81,37 +88,62 @@ func yamlJSONScalar(node *yaml.Node) (any, error) {
 	case "!!str":
 		return node.Value, nil
 	case "!!null":
+		switch node.Value {
+		case "", "~", jsonNull, "Null", "NULL":
+		default:
+			return nil, fmt.Errorf("unsupported YAML null %q", node.Value)
+		}
 		return nil, nil //nolint:nilnil // JSON null is a valid scalar representation.
 	case "!!bool":
-		return strings.EqualFold(node.Value, "true"), nil
+		switch node.Value {
+		case "true", "True", "TRUE":
+			return true, nil
+		case "false", "False", "FALSE":
+			return false, nil
+		default:
+			return nil, fmt.Errorf("unsupported YAML boolean %q", node.Value)
+		}
 	case "!!int":
-		raw := strings.ReplaceAll(node.Value, "_", "")
-		n, ok := new(big.Int).SetString(raw, 0)
+		n, ok := new(big.Int).SetString(node.Value, 0)
 		if !ok {
 			return nil, fmt.Errorf("unsupported YAML integer %q", node.Value)
 		}
 		return json.Number(n.String()), nil
 	case "!!float":
-		raw := strings.ReplaceAll(node.Value, "_", "")
-		raw = strings.TrimPrefix(raw, "+")
-		if strings.HasPrefix(raw, ".") {
-			raw = "0" + raw
-		}
-		if strings.HasPrefix(raw, "-.") {
-			raw = "-0" + raw[1:]
-		}
-		if strings.HasSuffix(raw, ".") {
-			raw += "0"
-		}
-		value, err := jsonschemax.Decode([]byte(raw))
-		if err != nil {
-			return nil, fmt.Errorf("unsupported YAML JSON number %q: %w", node.Value, err)
-		}
-		if _, ok := value.(json.Number); !ok {
-			return nil, fmt.Errorf("unsupported YAML number %q", node.Value)
-		}
-		return value, nil
+		return yamlJSONFloat(node.Value)
 	default:
 		return nil, fmt.Errorf("unsupported YAML tag %q", node.Tag)
 	}
+}
+
+// Check the original spelling before removing separators and adding missing zeros.
+const digits = `[0-9](_?[0-9])*`
+
+var yamlFloat = regexp.MustCompile(
+	`^[+-]?(` + digits + `(\.(` + digits + `)?)?|\.` + digits + `)([eE][+-]?` + digits + `)?$`,
+)
+
+func yamlJSONFloat(input string) (any, error) {
+	if !yamlFloat.MatchString(input) {
+		return nil, fmt.Errorf("unsupported YAML float %q", input)
+	}
+	raw := strings.ReplaceAll(input, "_", "")
+	raw = strings.TrimPrefix(raw, "+")
+	if strings.HasPrefix(raw, ".") {
+		raw = "0" + raw
+	}
+	if strings.HasPrefix(raw, "-.") {
+		raw = "-0" + raw[1:]
+	}
+	if strings.HasSuffix(raw, ".") {
+		raw += "0"
+	}
+	value, err := jsonschemax.Decode([]byte(raw))
+	if err != nil {
+		return nil, fmt.Errorf("unsupported YAML JSON number %q: %w", input, err)
+	}
+	if _, ok := value.(json.Number); !ok {
+		return nil, fmt.Errorf("unsupported YAML number %q", input)
+	}
+	return value, nil
 }

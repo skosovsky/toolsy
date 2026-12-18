@@ -32,3 +32,27 @@ func TestModulePathsMatchRepositoryDirectories(t *testing.T) {
 		}
 	}
 }
+
+func TestFixtureIgnoresInheritedGitRewrites(t *testing.T) {
+	// Arrange: both destinations are local. Do not contact either.
+	dir := t.TempDir()
+	remote := filepath.Join(dir, "remote.git")
+	other := filepath.Join(dir, "other.git")
+	config := filepath.Join(dir, "global")
+	write(t, config, []byte("[url \""+other+"\"]\n\tinsteadOf = "+remote+"\n"))
+	t.Setenv("GIT_CONFIG_GLOBAL", config)
+	t.Setenv("GIT_CONFIG_COUNT", "1")
+	t.Setenv("GIT_CONFIG_KEY_0", "url."+other+".pushInsteadOf")
+	t.Setenv("GIT_CONFIG_VALUE_0", remote)
+
+	// Act.
+	command(t, dir, nil, "git", "init", "--quiet", "-b", "main")
+	command(t, dir, nil, "git", "remote", "add", "origin", remote)
+	fetch := command(t, dir, nil, "git", "remote", "get-url", "--all", "origin")
+	push := command(t, dir, nil, "git", "remote", "get-url", "--push", "--all", "origin")
+
+	// Assert.
+	if fetch != remote || push != remote {
+		t.Fatalf("fixture inherited rewrite: fetch=%q push=%q", fetch, push)
+	}
+}

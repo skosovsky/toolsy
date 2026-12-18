@@ -18,11 +18,15 @@ breaking changes and retained boundaries.
 | Schema adapters | [Contracts modules](../contracts/README.md) |
 | Toolkit input/output limits and ownership | [Toolkit index](../toolkits/README.md) |
 | Host recipes | [Runnable examples](../examples/README.md) |
-| Current clear-break API migration | [Task41 migration](migration-task41.md) |
+| Upgrade from v0.20.9 | [v0.21.0 migration checklist](releases/v0.21.0/NOTICE.md) |
 
 ## Installation and module alignment
 
-The checkout requires Go1.27.1. Core does not import optional adapters/toolkits or
+The checkout requires Go 1.27.5 or later. Rebuild applications, workers
+and `toolsy-gen` together. Read the [v0.21.0 migration checklist](releases/v0.21.0/NOTICE.md)
+before enabling the new binaries.
+
+Core does not import optional adapters/toolkits or
 harness packages. Add only modules used by the host. For a chosen published release,
 replace every `vX.Y.Z` placeholder with that same verified release version:
 
@@ -33,8 +37,9 @@ go install github.com/skosovsky/toolsy/cmd/toolsy-gen@vX.Y.Z
 ```
 
 Do not interpret `v0.0.0` plus local replaces in source manifests as a published
-installation version. Root's `go.work` connects24 checkout modules, including the
-local resiliency example. Consumers should verify their module graph with
+installation version. The checkout has 27 modules. The root `go.work` connects
+25 modules, including both host examples. The independent MCP consumer
+and SDK characterization fixtures under `mcp/testdata` stay outside it. Consumers should verify their module graph with
 `GOWORK=off go list -m all` and tests so a workspace cannot conceal an incompatible
 installed graph. Root `go test ./...` does not include nested modules; `make test`
 and `make lint` visit every module.
@@ -48,8 +53,8 @@ The source checkout contains no assertion that the task41 APIs have been publish
 
 Core and optional source modules are listed below. Choose the version-aligned
 module paths in your consumer; README installation commands without a version do
-not define a compatible release train. The resiliency example is a local consumer,
-not an optional library module to install.
+not define a compatible release train. The two examples and two MCP fixtures exercise
+consumer builds. Applications do not need to install them.
 
 | Checkout path | Module path | Reference |
 | --- | --- | --- |
@@ -63,9 +68,12 @@ not an optional library module to install.
 | `./contracts/graphql` | `github.com/skosovsky/toolsy/contracts/graphql` | [Reference](../contracts/graphql/README.md) |
 | `./contracts/grpc` | `github.com/skosovsky/toolsy/contracts/grpc` | [Reference](../contracts/grpc/README.md) |
 | `./contracts/openapi` | `github.com/skosovsky/toolsy/contracts/openapi` | [Reference](../contracts/openapi/README.md) |
+| `./examples/host_dispatch_integration` | `github.com/skosovsky/toolsy/examples/host_dispatch_integration` | [Reference](../examples/host_dispatch_integration/README.md) |
 | `./examples/resiliency` | `github.com/skosovsky/toolsy/examples/resiliency` | [Reference](../examples/resiliency/go.mod) |
 | `./ext/toolsyotel` | `github.com/skosovsky/toolsy/ext/toolsyotel` | [Reference](../ext/toolsyotel/README.md) |
 | `./mcp` | `github.com/skosovsky/toolsy/mcp` | [Reference](../mcp/README.md) |
+| `./mcp/testdata/consumer` | `github.com/skosovsky/toolsy/mcp/testdata/consumer` | [Reference](../mcp/testdata/consumer/go.mod) |
+| `./mcp/testdata/sdkcheck` | `github.com/skosovsky/toolsy/mcp/testdata/sdkcheck` | [Reference](../mcp/testdata/sdkcheck/go.mod) |
 | `./toolkits/document` | `github.com/skosovsky/toolsy/toolkits/document` | [Reference](../toolkits/document/README.md) |
 | `./toolkits/fstool` | `github.com/skosovsky/toolsy/toolkits/fstool` | [Reference](../toolkits/fstool/README.md) |
 | `./toolkits/httptool` | `github.com/skosovsky/toolsy/toolkits/httptool` | [Reference](../toolkits/httptool/README.md) |
