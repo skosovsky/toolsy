@@ -42,14 +42,16 @@ and `NewDynamicToolFromSpec` (decode, schema, object check, then `ValidateArgs`)
 Admission returns the same final bytes used at dispatch for the same inputs.
 The standard path retains the source bytes. Binders supply matching final
 `Raw` and `Value`. The comparison covers promoted public fields and the
-internal representation of structs with JSON or text codecs. Snapshots isolate
+internal representation of any type with a JSON or text codec, including named containers. Snapshots isolate
 promoted fields even when a decoder creates an embedded pointer behind an interface. Dynamic sanitizers must produce a schema-valid JSON map
 with `json.Number` for numbers. See the [execution contract](execution-contract.md).
 
 Known native wrappers forward internally: logging, recovery, budget, truncation,
 error formatting, async, and manifest overrides. Their execution behavior is not
 run by admission. An override still uses its underlying constructor's binder and
-schema, just as dispatch does. Chains are bounded to 64 inspected layers; nil,
+schema, just as dispatch does. The limit is 64 inspected layers including the base tool.
+Delegating wrappers such as WithTracing pass the supplied context along
+so the entire chain shares this limit. Nil tools,
 cycles, excessive chains and unsupported tools return
 `ErrInputAdmissionUnsupported`. `NewTool`, `NewStreamTool`, raw/proxy constructors
 and `NewPolicyTool` currently have no separate admission stage and return that

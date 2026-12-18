@@ -646,3 +646,28 @@ func TestTracingInputAdmission(t *testing.T) {
 	require.ErrorIs(t, unsupported, toolsy.ErrInputAdmissionUnsupported)
 	require.Empty(t, rec.Ended())
 }
+
+func TestTracingAdmissionLimit(t *testing.T) {
+	// Arrange.
+	base, err := toolsy.NewTypedTool(toolsy.TypedToolSpec[toolsy.NoSubject, toolsy.NoScope, struct{}, string, string]{
+		Name: "limited",
+		Handler: func(context.Context, toolsy.TypedCallContext[toolsy.NoSubject, toolsy.NoScope], *toolsy.RunEnv, toolsy.ValidatedArgs[struct{}]) (toolsy.ToolResult[string, string], error) {
+			t.Fatal("admission dispatched")
+			return toolsy.NewToolResult[string, string](""), nil
+		},
+	})
+	require.NoError(t, err)
+	chain := base
+	traceTool := WithTracing()
+	for range 31 {
+		chain = toolsy.WithErrorFormatter()(traceTool(chain))
+	}
+	chain = traceTool(chain)
+	input := toolsy.ToolInput{ArgsJSON: []byte("{}")}
+	// Act.
+	_, limit := toolsy.AdmitInput(t.Context(), chain, toolsy.CallContext{}, input)
+	_, excess := toolsy.AdmitInput(t.Context(), traceTool(chain), toolsy.CallContext{}, input)
+	// Assert.
+	require.NoError(t, limit)
+	require.ErrorIs(t, excess, toolsy.ErrInputAdmissionUnsupported)
+}

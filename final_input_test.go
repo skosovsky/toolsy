@@ -946,3 +946,30 @@ func TestFinalSignedZero(t *testing.T) {
 	require.Error(t, wrongKey)
 	require.Error(t, wrongCodec)
 }
+
+type privatePrice struct{ value float64 }
+type codedMap map[string]privatePrice
+
+func (m *codedMap) UnmarshalJSON(raw []byte) error {
+	var n float64
+	if err := json.Unmarshal(raw, &n); err != nil {
+		return err
+	}
+	*m = codedMap{"price": {value: n}}
+	return nil
+}
+
+func TestFinalContainerCodec(t *testing.T) {
+	// Arrange.
+	type action struct {
+		Price codedMap `json:"price"`
+	}
+	bound := ValidatedArgs[action]{Raw: []byte(`{"price":10}`), Value: action{Price: codedMap{"price": {value: 10}}}}
+	// Act.
+	unchanged := validateBoundValue(bound)
+	bound.Value.Price["price"] = privatePrice{value: 20}
+	changed := validateBoundValue(bound)
+	// Assert.
+	require.NoError(t, unchanged)
+	require.Error(t, changed)
+}

@@ -14,11 +14,16 @@ var ErrInputAdmissionUnsupported = errors.New("toolsy: unsupported input admissi
 // defensive canonical snapshot, and never treat success as authorization.
 // User callbacks must be repeatable and avoid business effects; their purity is
 // host-owned. Panics propagate to the caller, including through WithRecovery.
+// Pass the supplied context to AdmitInput when delegating to another tool so
+// cancellation and the remaining layer budget follow the entire chain.
 type InputAdmitter interface {
 	AdmitInput(ctx context.Context, call CallContext, in ToolInput) (ToolInput, error)
 }
 
 const maxInputAdmissionLayers = 64
+
+// Delegating wrappers must share the same depth limit as native layers.
+type admissionDepthKey struct{}
 
 // AdmitInput checks typed/dynamic constructor inputs through native wrappers.
 // It never calls Execute, policy, authorization, profiles, controls or budgets.
@@ -32,7 +37,8 @@ func AdmitInput(ctx context.Context, t Tool, call CallContext, in ToolInput) (To
 	if err := ctx.Err(); err != nil {
 		return ToolInput{}, normalizeExecutionInterrupt(err)
 	}
-	for range maxInputAdmissionLayers {
+	depth, _ := ctx.Value(admissionDepthKey{}).(int)
+	for ; depth < maxInputAdmissionLayers; depth++ {
 		if isNilValue(t) {
 			return ToolInput{}, ErrInputAdmissionUnsupported
 		}
@@ -54,7 +60,8 @@ func AdmitInput(ctx context.Context, t Tool, call CallContext, in ToolInput) (To
 			if !ok {
 				return ToolInput{}, ErrInputAdmissionUnsupported
 			}
-			out, err := admitter.AdmitInput(ctx, preparedContextSnapshot(call), in.Clone())
+			child := context.WithValue(ctx, admissionDepthKey{}, depth+1)
+			out, err := admitter.AdmitInput(child, preparedContextSnapshot(call), in.Clone())
 			if err != nil {
 				return ToolInput{}, err
 			}

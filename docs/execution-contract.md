@@ -40,7 +40,8 @@ Snapshots follow the concrete runtime value, including embedded pointers
 behind interfaces. A decoder must initialize unexported embedded pointers
 itself if encoding/json cannot allocate them. Map keys retain their identity
 and must be immutable. Keep host resources outside mutable argument data.
-For structs with custom JSON or text codecs, the decoded representation
+For types with custom JSON or text codecs, including maps, slices and
+arrays, the entire decoded representation
 must also match private state (for example the instant in time.Time).
 The sign of floating-point zero matters in codec representations and map
 keys too. Use a DTO when the decoded representation cannot be compared

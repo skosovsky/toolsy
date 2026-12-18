@@ -37,6 +37,9 @@ func sameBoundValue(a, b reflect.Value, depth int, exact bool) bool {
 	if a.Type() != b.Type() || depth > 512 {
 		return false
 	}
+	// Codec-backed values can store the entire public representation in
+	// private fields. Compare it recursively, including the sign of zero.
+	exact = exact || hasInputCodec(a.Type())
 	switch a.Kind() {
 	case reflect.Interface, reflect.Pointer:
 		return sameBoundValue(a.Elem(), b.Elem(), depth+1, exact)
@@ -77,9 +80,6 @@ func sameBoundValue(a, b reflect.Value, depth int, exact bool) bool {
 }
 
 func sameBoundFields(a, b reflect.Value, depth int, exact bool) bool {
-	// Codec-backed values can store the entire public representation in
-	// private fields. Compare it recursively, including the sign of zero.
-	exact = exact || hasInputCodec(a.Type())
 	for i := range a.NumField() {
 		f := a.Type().Field(i)
 		if (exact || f.IsExported() || f.Anonymous) && !sameBoundValue(a.Field(i), b.Field(i), depth+1, exact) {
