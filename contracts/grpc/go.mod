@@ -2,10 +2,8 @@ module github.com/skosovsky/toolsy/contracts/grpc
 
 go 1.27.5
 
-replace github.com/skosovsky/toolsy => ../..
-
 require (
-	github.com/skosovsky/toolsy v0.0.0
+	github.com/skosovsky/toolsy v0.21.0
 	google.golang.org/genproto/googleapis/api v0.0.0-20261214173527-5f09e1c32006
 	google.golang.org/grpc v1.86.0
 	google.golang.org/protobuf v1.36.12
