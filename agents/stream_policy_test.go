@@ -243,3 +243,77 @@ func TestInvalidUTF8SSEFieldsCannotConfirmCompletion(t *testing.T) {
 		})
 	}
 }
+
+func TestStreamStopsWithoutWaitingForEOF(t *testing.T) {
+	for _, tt := range []struct {
+		mode, status string
+		limit        int
+	}{
+		{"terminal", "completed", 4096},
+		{"malformed", "working", 4096},
+		{"limit", "completed", 32},
+		{"break", "running", 4096},
+	} {
+		t.Run(tt.mode, func(t *testing.T) { checkHeldStream(t, tt.mode, tt.status, tt.limit) })
+	}
+}
+
+func checkHeldStream(t *testing.T, mode, status string, limit int) {
+	t.Helper()
+	// Arrange. The peer deliberately keeps the connection open after flushing.
+	var requests atomic.Int32
+	closed := make(chan struct{}, 1)
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		requests.Add(1)
+		w.Header().Set("Content-Type", "text/event-stream")
+		_, _ = w.Write([]byte(stepFrame("s", status, mode != "break")))
+		_ = http.NewResponseController(w).Flush()
+		<-r.Context().Done()
+		closed <- struct{}{}
+	}))
+	defer server.Close()
+	policy := testPolicy()
+	policy.Timeout = 5 * time.Second
+	client := mustClient(
+		t,
+		server.URL,
+		WithAllowPrivateIPs(true),
+		WithStreamPolicy(policy),
+		WithMaxSSEStreamBytes(limit),
+	)
+	// Act.
+	ctx, cancel := context.WithTimeout(t.Context(), 2*time.Second)
+	defer cancel()
+	count := 0
+	var streamErr error
+	for step, err := range client.StreamSteps(ctx, "t", "") {
+		count++
+		streamErr = err
+		if mode == "break" {
+			require.Equal(t, "running", step.Status)
+			break
+		}
+		if mode == "terminal" {
+			require.Equal(t, "completed", step.Status)
+		}
+	}
+	// Assert.
+	require.NoError(t, ctx.Err())
+	require.Equal(t, 1, count)
+	require.EqualValues(t, 1, requests.Load())
+	select {
+	case <-closed:
+	case <-ctx.Done():
+		t.Fatal("connection still open")
+	}
+	switch mode {
+	case "malformed":
+		var outcome *RemoteOutcomeError
+		require.ErrorAs(t, streamErr, &outcome)
+		require.Equal(t, OutcomeMalformed, outcome.Outcome)
+	case "limit":
+		require.ErrorIs(t, streamErr, textprocessor.ErrReadLimitExceeded)
+	default:
+		require.NoError(t, streamErr)
+	}
+}

@@ -14,7 +14,7 @@ This bridge requires the **toolsy step-stream v1 extension** on the remote serve
 | --- | --- | --- |
 | `created`, `running` | false | Progress observation |
 | `completed` | false | Progress; task completion remains unconfirmed |
-| `completed` | true | Confirmed success; one successful result |
+| `completed` | true | One successful result with EmptyResult set when there is no text or artifact |
 | `failed` | true | Typed remote failure; partial output in error field |
 | `cancelled` | true | Typed remote cancellation; partial output in error field |
 | Other status or incompatible last flag | any | Typed malformed outcome; no successful result |
@@ -32,7 +32,7 @@ Local cancellation and timeout retain `errors.Is` semantics and do not claim tha
 
 The extension accepts UTF-8 SSE with LF or CRLF separators. A blank line dispatches a frame; an unterminated frame at EOF is discarded and cannot confirm success. A final CR without its LF cannot dispatch a pending completed step. Physical event bytes, including CRLF and all small lines, share the event cap. Fields remove only the optional single space after `:`; leading/trailing data whitespace is retained. `event:` and `retry:` do not alter the host policy. Empty frames clear their field buffers. An explicit empty `id` (including bare `id`) clears the resume cursor; NUL-bearing IDs are ignored.
 
-On reconnect `Last-Event-ID` carries the last complete frame's cursor. Within a logical stream, exact JSON data replay with the same nonempty ID is suppressed; conflicting data for that ID is malformed. Empty or absent IDs have no deduplication guarantee. ID/data history is bounded by the same cumulative byte budget and released at the end of the iterator. This is observation deduplication, not effect idempotency or durable cross-invocation tracking. Iterator consumer stop closes the response and performs no further request.
+On reconnect `Last-Event-ID` carries the last complete frame's cursor. Within a logical stream, exact JSON data replay with the same nonempty ID is suppressed; conflicting data for that ID is malformed. Empty or absent IDs have no deduplication guarantee. ID/data history is bounded by the same cumulative byte budget and released at the end of the iterator. This is observation deduplication, not effect idempotency or durable cross-invocation tracking. The client closes the SSE body immediately on terminal events, errors and consumer stop. It never drains a potentially open stream or reconnects after consumer stop.
 
 ## Usage and background acknowledgement
 

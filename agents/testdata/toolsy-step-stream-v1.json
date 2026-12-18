@@ -1,5 +1,6 @@
 [
  {"name":"normative success","status":"completed","last":true,"outcome":"","success":true},
+ {"name":"empty completion","status":"completed","last":true,"omit_output":true,"outcome":"","success":true},
  {"name":"CRLF success","status":"completed","last":true,"ending":"\r\n\r\n","outcome":"","success":true},
  {"name":"LF truncated CR","status":"completed","last":true,"ending":"\n\r","outcome":"incomplete","success":false},
  {"name":"CRLF truncated CR","status":"completed","last":true,"ending":"\r\n\r","outcome":"incomplete","success":false},

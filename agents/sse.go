@@ -53,11 +53,12 @@ func (c *Client) streamStepsOnce(
 		req.Header.Set("Authorization", authHeader)
 	}
 	// #nosec G704 -- baseURL is from caller config; caller is responsible for trust.
-	resp, err := c.httpClient().Do(req) //nolint:bodyclose // closed via httptool.CloseResponseBody
+	resp, err := c.httpClient().Do(req)
 	if err != nil {
 		return "", false, fmt.Errorf("agents: stream steps: %w", err)
 	}
-	defer httptool.CloseResponseBody(ctx, resp.Body)
+	// SSE may never reach EOF. Draining would also bypass the shared read budget.
+	defer func() { _ = resp.Body.Close() }()
 	if !httptool.IsSuccessStatus(resp.StatusCode) {
 		return "", false, fmt.Errorf("agents: stream steps: status %d", resp.StatusCode)
 	}

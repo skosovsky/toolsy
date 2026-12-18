@@ -122,8 +122,12 @@ func AsTool(name, description string, inputSchema []byte, client *Client) (tools
 					finalData := formatStepOutput(step.Output, step.Artifacts)
 					var chunk toolsy.Chunk
 					chunk.Event = toolsy.EventResult
-					chunk.Data = []byte(finalData)
-					chunk.MimeType = toolsy.MimeTypeText
+					if finalData == "" {
+						chunk.EmptyResult = true
+					} else {
+						chunk.Data = []byte(finalData)
+						chunk.MimeType = toolsy.MimeTypeText
+					}
 					return yield(chunk)
 				}
 				var chunk toolsy.Chunk

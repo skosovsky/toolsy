@@ -61,12 +61,13 @@ func stepFrame(id, status string, last bool) string {
 
 func TestDelegateTerminalOutcomes(t *testing.T) {
 	var tests []struct {
-		Name    string  `json:"name"`
-		Ending  string  `json:"ending"`
-		Status  string  `json:"status"`
-		Last    bool    `json:"last"`
-		Outcome Outcome `json:"outcome"`
-		Success bool    `json:"success"`
+		Name       string  `json:"name"`
+		OmitOutput bool    `json:"omit_output"`
+		Ending     string  `json:"ending"`
+		Status     string  `json:"status"`
+		Last       bool    `json:"last"`
+		Outcome    Outcome `json:"outcome"`
+		Success    bool    `json:"success"`
 	}
 	raw, err := os.ReadFile("testdata/toolsy-step-stream-v1.json")
 	require.NoError(t, err)
@@ -82,6 +83,9 @@ func TestDelegateTerminalOutcomes(t *testing.T) {
 					return
 				}
 				frame := stepFrame("s", tt.Status, tt.Last)
+				if tt.OmitOutput {
+					frame = strings.Replace(frame, `,"output":"partial"`, "", 1)
+				}
 				if tt.Ending != "" {
 					frame = strings.TrimSuffix(frame, "\n\n") + tt.Ending
 				}
@@ -105,6 +109,7 @@ func TestDelegateTerminalOutcomes(t *testing.T) {
 				require.NoError(t, err)
 				require.Len(t, chunks, 1)
 				require.Equal(t, toolsy.EventResult, chunks[0].Event)
+				require.Equal(t, tt.OmitOutput, chunks[0].EmptyResult)
 				return
 			}
 			var remote *RemoteOutcomeError

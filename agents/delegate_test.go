@@ -310,7 +310,7 @@ func TestAsTool_CreateTaskResponseLimit_MapsValidation(t *testing.T) {
 	require.Contains(t, te.Reason, fmt.Sprintf("%d byte limit", responseCap))
 }
 
-func TestAsTool_StreamSteps_TimeoutOverReadLimit_InterruptWins(t *testing.T) {
+func TestAsTool_StreamSteps_LimitBeforeDeadline(t *testing.T) {
 	t.Parallel()
 	const streamCap = 256
 	largeName := strings.Repeat("z", streamCap+50)
@@ -342,7 +342,7 @@ func TestAsTool_StreamSteps_TimeoutOverReadLimit_InterruptWins(t *testing.T) {
 	tool, err := AsTool("delegate", "delegate", []byte(`{"type":"object"}`), client)
 	require.NoError(t, err)
 
-	ctx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 	defer cancel()
 	execErr := tool.Execute(
 		ctx,
@@ -350,10 +350,30 @@ func TestAsTool_StreamSteps_TimeoutOverReadLimit_InterruptWins(t *testing.T) {
 		toolsy.ToolInput{ArgsJSON: []byte(`{}`)},
 		func(toolsy.Chunk) error { return nil },
 	)
-	require.Error(t, execErr)
-	require.True(t, errors.Is(execErr, context.DeadlineExceeded) || errors.Is(execErr, toolsy.ErrTimeout))
+	// Assert. Limit was reached while the parent was still active.
+	require.NoError(t, ctx.Err())
+	require.ErrorIs(t, execErr, textprocessor.ErrReadLimitExceeded)
 	te, ok := toolsy.AsToolError(execErr)
-	if ok {
-		require.NotEqual(t, toolsy.CodeValidationFailed, te.Code)
+	require.True(t, ok)
+	require.Equal(t, toolsy.CodeValidationFailed, te.Code)
+}
+
+func TestStreamOutcomeDeadlineOverReadLimit(t *testing.T) {
+	// Arrange. Both causes are already observable when the host maps the error.
+	limit := textprocessor.NewReadLimitError("stream", 256, nil)
+	expired, cancel := context.WithDeadline(t.Context(), time.Now().Add(-time.Second))
+	defer cancel()
+	// Act.
+	mapped := []error{
+		mapStreamOutcome(expired, "t", nil, limit, 256),
+		mapStreamOutcome(t.Context(), "t", nil, errors.Join(limit, context.DeadlineExceeded), 256),
+	}
+	// Assert. A real interrupt takes precedence over the limit.
+	for _, err := range mapped {
+		require.ErrorIs(t, err, context.DeadlineExceeded)
+		te, ok := toolsy.AsToolError(err)
+		require.True(t, ok)
+		require.Equal(t, toolsy.CodeTimeout, te.Code)
+		require.False(t, te.Retryable)
 	}
 }
