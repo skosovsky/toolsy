@@ -452,14 +452,13 @@ func manualRound(t *testing.T, method string) {
 		require.JSONEq(t, `{"resultType":"task","taskId":"business"}`, string(got[0].Data))
 	}
 	var params struct {
-		RequestState   string               `json:"requestState"`
-		InputResponses sdk.InputResponseMap `json:"inputResponses"`
+		RequestState   string          `json:"requestState"`
+		InputResponses json.RawMessage `json:"inputResponses"`
 	}
 	require.NoError(t, json.Unmarshal(<-peer.params, &params))
 	require.Equal(t, state, params.RequestState)
-	value, err := json.Marshal(params.InputResponses)
-	require.NoError(t, err)
-	require.JSONEq(t, `{"question":{"action":"accept","content":{"value":7}}}`, string(value))
+	// Compare the wire token before an SDK decode can collapse 7.0 to 7.
+	require.Equal(t, `{"question":{"action":"accept","content":{"value":7}}}`, string(params.InputResponses))
 }
 
 func TestAuditVersionMismatch(t *testing.T) {
