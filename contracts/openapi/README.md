@@ -26,4 +26,6 @@ rejects siblings on component references before loading, including descriptions,
 to prevent silently discarded or merged constraints. Use a separate schema
 with explicit allOf for composition. Non-JSON documents (including YAML),
 3.1 and 3.2.1 documents, external references and cyclic schema projections
-fail with UnsupportedError and no catalog. See [the dialect decision](dialect.md).
+fail with UnsupportedError and no catalog. Component cycles are rejected
+even outside selected operations. Literal data in defaults, enum values and
+examples is never followed as a reference. See [the dialect decision](dialect.md).

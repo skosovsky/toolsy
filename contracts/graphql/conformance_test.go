@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strconv"
+	"strings"
 	"testing"
 
 	"github.com/vektah/gqlparser/v2"
@@ -260,8 +261,7 @@ func TestUnsupportedAndBoundedProjection(t *testing.T) {
 	}
 }
 func TestExecutionFailsClosed(t *testing.T) {
-	for _, body := range []string{`{"data":{"demo":"too large"}}`, `not JSON`, `{"errors"
- "math/big":[{"message":"denied"}],"data":{"demo":1}}`, `{"data":{}}`} {
+	for _, body := range []string{`{"data":{"demo":"too large"}}`, `not JSON`, `{"errors":[{"message":"denied"}],"data":{"demo":1}}`, `{"data":{}}`} {
 		server := httptest.NewServer(
 			http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write([]byte(body)) }),
 		)
@@ -284,6 +284,9 @@ func TestExecutionFailsClosed(t *testing.T) {
 		server.Close()
 		if err == nil || yielded {
 			t.Fatalf("invalid response accepted: %s", body)
+		}
+		if strings.Contains(body, "denied") && !strings.Contains(err.Error(), "execution errors: denied") {
+			t.Fatalf("partial data: %v", err)
 		}
 		if limit == 5 && !errors.Is(err, textprocessor.ErrReadLimitExceeded) {
 			t.Fatalf("missing limit error: %v", err)

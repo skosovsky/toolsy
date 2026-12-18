@@ -76,3 +76,43 @@ func TestReferencePrice(t *testing.T) {
 		t.Fatalf("quote: %s %v", result, err)
 	}
 }
+
+func TestReferenceLiterals(t *testing.T) {
+	// Arrange. The same spelling has different roles in data and in a schema.
+	const literal = `{"$ref":"#/components/schemas/Price","currency":"USD"}`
+	for _, field := range []string{"default", "example", "enum"} {
+		t.Run(field, func(t *testing.T) {
+			value := literal
+			if field == "enum" {
+				value = "[" + value + "]"
+			}
+			spec := quoteSpec(fmt.Sprintf(`{"type":"object","%s":%s}`, field, value))
+			// Act.
+			tools, err := discoverFixture(t, spec, nil)
+			// Assert.
+			if err != nil || len(tools) != 2 {
+				t.Fatalf("literal %s: %v", field, err)
+			}
+		})
+	}
+}
+
+func TestReferenceUnusedComponents(t *testing.T) {
+	// Arrange.
+	const paths = `{"/a":{"get":{"responses":{"204":{"description":"ok"}}}}}`
+	for name, components := range map[string]string{
+		"self":     `{"schemas":{"Extra":{"type":"object","properties":{"inner":{"$ref":"#/components/schemas/Extra"}}}}}`,
+		"mutual":   `{"schemas":{"A":{"type":"array","items":{"$ref":"#/components/schemas/B"}},"B":{"allOf":[{"$ref":"#/components/schemas/A"}]}}}`,
+		"named":    `{"schemas":{"example":{"type":"object","properties":{"default":{"$ref":"#/components/schemas/example","description":"ignored"}}}}}`,
+		"response": `{"responses":{"default":{"$ref":"#/components/responses/default"}}}`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			// Act.
+			tools, err := discoverFixture(t, fixtureSpec(paths, components), nil)
+			// Assert.
+			if _, ok := errors.AsType[*UnsupportedError](err); !ok || len(tools) != 0 {
+				t.Fatalf("tools=%d err=%v", len(tools), err)
+			}
+		})
+	}
+}
