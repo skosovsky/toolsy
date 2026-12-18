@@ -72,7 +72,9 @@ Custom tools call `ExecutePrepared(ctx, env, manifest, input, handler, yield)`
 with the validated final input. Remove the old Go-value parameter. Advertise
 `SupportsPreparedExecution() bool` only if every invocation reaches that
 boundary and every wrapper preserves it. Use the private input passed to
-the continuation. A profile can invoke it once. An error after an effect
+the continuation. A profile may invoke it at most once during `ExecutionProfile.ExecutePrepared`.
+Finish the invocation before returning. An unused continuation expires on return,
+even if the context remains active. An error after an effect
 requires reconciliation before retry.
 
 The operation digest uses `toolsy.operation.input.v2` and the cache key uses

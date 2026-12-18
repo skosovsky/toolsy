@@ -690,9 +690,11 @@ func (r *Registry) runBatchStreamWorker(
 // ExecuteBatchStream uses the receiving registry, even when calls carry NewRunEnv(session).
 // Use RegistryView.ExecuteBatchStream to enforce a view or Session.Execute for attempt limits.
 // The batch runs all calls in parallel and streams chunks via yield. Each chunk is
-// tagged with CallID and ToolName. Non-suspend execution failures (including pre-tool dispatch
-// errors and tool/middleware failures) are sent as Chunk with IsError: true; the method returns
-// error only for critical failures (context canceled, stream aborted, suspend). After [Registry.Shutdown],
+// tagged with CallID and ToolName. Ordinary failures such as invalid arguments
+// produce error chunks. A local interrupt (including a binder deadline) can
+// produce no chunk even when the caller is active and the batch returns nil.
+// Use [Registry.Execute] for the individual cause. Caller cancellation, stream
+// abort and suspension return errors. After [Registry.Shutdown],
 // new calls receive a soft error chunk (IsError: true) per call, not [ErrShutdown] from ExecuteBatchStream itself.
 // For [AsAsyncTool], batch yields sync chunks (typically AsyncAccepted) and returns while background work
 // continues; [Registry.Shutdown] still waits for those background jobs via the async runtime tracker.
