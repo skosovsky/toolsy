@@ -28,7 +28,7 @@ def discover(tags):
 
 def run(profile):
     # A scoped parent run must not change nested Make fixture inventories.
-    for key in ("MAKEFLAGS", "MAKEOVERRIDES", "MFLAGS", "MODULES", "MAKEFILES"):
+    for key in ("MAKEFLAGS", "MAKEOVERRIDES", "MFLAGS", "MODULES", "MAKEFILES", "RELEASE_MODULES"):
         os.environ.pop(key, None)
     if re.search(r"(?:^|\s)--?(?:test\.)?(?:skip|run|bench|fuzz|list|tags|overlay)(?:=|\s|$)",
                  subprocess.check_output(["go", "env", "GOFLAGS"], text=True)):
@@ -87,10 +87,11 @@ def run(profile):
         print(profile, command, "exit", status)
         if status:
             break
-    print(f"{profile} exit={status} executed={len((selected & seen) - skipped)} "
+    result = status or int(bool(selected - seen or ((tags or profile == "bench") and skipped)))
+    print(f"{profile} exit={result} executed={len((selected & seen) - skipped)} "
           f"skipped={len(skipped)} excluded={len(tests - selected)} missing={sorted(selected - seen)}")
-    if status or selected - seen or ((tags or profile == "bench") and skipped):
-        sys.exit(status or 1)
+    if result:
+        sys.exit(result)
     if profile == "cover":
         subprocess.run(["go", "tool", "cover", "-func=" + coverage], check=True)
 

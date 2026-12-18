@@ -123,6 +123,7 @@ def check(state, version, mode, temp):
         print("verified", actual)
     for key in ("MAKEFLAGS", "MFLAGS", "MAKEOVERRIDES", "MODULES", "MAKEFILES", "GOWORKFILE"):
         os.environ.pop(key, None)
+    os.environ["RELEASE_MODULES"] = " ".join(map(str, dirs))
     os.environ["COVER_PROFILE"] = str(temp / "coverage.out")
     for target in "modules lint test test-integration test-e2e test-live vuln cover fuzz bench".split():
         print("candidate gate", target, flush=True)

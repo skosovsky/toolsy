@@ -314,7 +314,7 @@ func TestMakeScannerOffline(t *testing.T) {
 }
 
 func TestMakeBlocksMissingEvidence(t *testing.T) {
-	for _, mode := range []string{"same-name", "skip", "bench", "early-exit"} {
+	for _, mode := range []string{"same-name", "skip", "bench", "early-exit", "live && !race", "live && integration"} {
 		t.Run(mode, func(t *testing.T) {
 			// Arrange.
 			root := makeFixture(t)
@@ -324,7 +324,17 @@ func TestMakeBlocksMissingEvidence(t *testing.T) {
 				name = "TestLivePaid"
 			}
 			cmd := exec.CommandContext(t.Context(), "make", target)
-			if mode == "early-exit" {
+			switch mode {
+			case "live && !race", "live && integration":
+				write(t, filepath.Join(root, "main.go"), []byte("package fixture\n"))
+				write(
+					t,
+					filepath.Join(root, "combined_test.go"),
+					[]byte(
+						"//go:build "+mode+"\n\npackage fixture\nimport \"testing\"\nfunc TestLiveRequired(t *testing.T){t.Fatal()}\n",
+					),
+				)
+			case "early-exit":
 				write(t, filepath.Join(root, "early_test.go"), []byte(`//go:build live
 
 package fixture
@@ -332,7 +342,7 @@ import "testing"
 func TestMain(m *testing.M) {}
 func TestLiveRequired(t *testing.T) { t.Fatal("required") }
 `))
-			} else if mode == "bench" {
+			case "bench":
 				write(
 					t,
 					filepath.Join(root, "bench_test.go"),
@@ -340,7 +350,7 @@ func TestLiveRequired(t *testing.T) { t.Fatal("required") }
 				)
 				cmd = exec.CommandContext(t.Context(), "make", "bench")
 				cmd.Env = append(os.Environ(), "GOFLAGS=-skip=BenchmarkPresent")
-			} else {
+			default:
 				for _, tag := range []string{"live", "!live"} {
 					code := "//go:build " + tag + "\n\npackage fixture\nimport \"testing\"\nfunc " + name + "(t *testing.T){t.Skip(\"no credentials\")}\n"
 					write(t, filepath.Join(root, tag+"_test.go"), []byte(code))
@@ -354,5 +364,26 @@ func TestLiveRequired(t *testing.T) { t.Fatal("required") }
 				t.Fatalf("missing evidence accepted: %s", out)
 			}
 		})
+	}
+}
+
+func TestMakeRejectsPartialDiscovery(t *testing.T) {
+	// Arrange.
+	root := makeFixture(t)
+	tool := filepath.Join(root, "find")
+	write(t, tool, []byte("#!/bin/sh\necho ./go.mod\nexit 42\n"))
+	if err := os.Chmod(tool, 0700); err != nil {
+		t.Fatal(err)
+	}
+	for _, target := range []string{"modules", "test", "test-live", "bench"} {
+		cmd := exec.CommandContext(t.Context(), "make", target)
+		cmd.Dir = root
+		cmd.Env = append(os.Environ(), "PATH="+root+string(os.PathListSeparator)+os.Getenv("PATH"))
+		// Act.
+		out, err := cmd.CombinedOutput()
+		// Assert.
+		if err == nil || !strings.Contains(string(out), "module discovery failed") {
+			t.Fatalf("%s accepted incomplete discovery: %v %s", target, err, out)
+		}
 	}
 }

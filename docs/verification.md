@@ -19,6 +19,11 @@ GOWORK=off. The release matrix is documented in the [runbook](release/runbook.md
 
 Build tags alone do not exclude ordinary test files. Profile targets combine the tag
 with a matching test-name prefix so a module without such tests executes none.
+Each profile compares Go test discovery against declarations in the selected
+source files. An unsupported verification tag combination such as
+`integration && !race` fails discovery on platforms where the test applies.
+A failed or partial module scan stops Make. Candidate checks compare each
+invocation with the release module list.
 Use the same convention for new tests; each profile runs directly through Go too:
 
 ```sh

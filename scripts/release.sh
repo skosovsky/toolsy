@@ -8,7 +8,7 @@ for key in commit.gpgSign tag.gpgSign push.gpgSign; do
   export "GIT_CONFIG_KEY_$n=$key" "GIT_CONFIG_VALUE_$n=false" GIT_CONFIG_COUNT=$((n+1))
 done
 git() { command git -c commit.gpgSign=false -c tag.gpgSign=false -c push.gpgSign=false "$@"; }
-unset MAKEFLAGS MAKEOVERRIDES MODULES MFLAGS MAKEFILES
+unset MAKEFLAGS MAKEOVERRIDES MODULES MFLAGS MAKEFILES RELEASE_MODULES
 fail() { echo "release: $*" >&2; exit 1; }
 for key in GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_COMMON_DIR GIT_OBJECT_DIRECTORY GIT_ALTERNATE_OBJECT_DIRECTORIES GIT_NAMESPACE GIT_CONFIG; do
   [[ -z ${!key:-} ]] || fail "unsupported repository selector: $key"
@@ -27,7 +27,14 @@ done
 active="$base/active"
 lock="$base/lock"
 mkdir "$lock" 2>/dev/null || fail "another release is running; inspect stale lock manually: $lock"
-trap 'rmdir "$lock" 2>/dev/null || true' EXIT
+preflight=
+cleanup() {
+  if [[ -n "$preflight" && "$preflight" == "$base"/preflight.* && -d "$preflight" && ! -L "$preflight" ]]; then
+    rm -rf -- "$preflight" || echo 'release: could not remove temporary preflight' >&2
+  fi
+  rmdir "$lock" 2>/dev/null || true
+}
+trap cleanup EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
 put() {
@@ -230,7 +237,7 @@ prepare() {
 next_version() {
   local latest major minor patch
     rows=$(git ls-remote --refs -- "$remote" 'refs/tags/*')
-    latest=$(printf '%s\n' "$rows" | sed -n 's|.*refs/tags/v\([0-9][0-9]*\.[0-9][0-9]*\.[0-9][0-9]*\)$|\1|p' | sort -t. -k1,1n -k2,2n -k3,3n | tail -n 1)
+    latest=$(printf '%s\n' "$rows" | awk '$2 ~ /^refs\/tags\/v(0|[1-9][0-9]*)[.](0|[1-9][0-9]*)[.](0|[1-9][0-9]*)$/ { print substr($2,12) }' | sort -t. -k1,1n -k2,2n -k3,3n | tail -n 1)
     IFS=. read -r major minor patch <<< "${latest:-0.0.0}"
     if [[ "$kind" == patch ]]; then patch=$((patch+1)); elif (( major == 0 )); then minor=$((minor+1)); patch=0; else fail 'v2+ requires a semantic import-version migration'; fi
     next="v$major.$minor.$patch"
@@ -272,6 +279,12 @@ case "$operation" in
   exit 0;;
  abandon)
   load; clean
+  if [[ -e "$active/refs" || -L "$active/refs" || $(get phase) == prepared ]]; then
+    check_refs
+  fi
+  if [[ -e "$active/verified" || -L "$active/verified" ]]; then
+    [[ $(get verified) == "$(receipt)" ]] || fail 'verification record changed'
+  fi
   [[ ! -e "$active/attempted" && ! -L "$active/attempted" && $(get status) == none ]] || fail 'publication may have started'
   remote_main || fail 'unknown remote'
   [[ "$remote_oid" == "$(get remote-main)" ]] || fail 'remote main changed'
@@ -304,7 +317,8 @@ case "$operation" in
   else
     kind="$operation"; next_version; version="$next"
     notice
-    active=$(mktemp -d "$base/preflight.XXXXXXXX")
+    preflight=$(mktemp -d "$base/preflight.XXXXXXXX")
+    active="$preflight"
     put format 4; put branch refs/heads/main
     put source "$source"; put version "$version"; put kind "$kind"; put remote "$remote"; put phase preparing; put status none
     checkout="$active/checkout"
@@ -337,6 +351,7 @@ case "$operation" in
     (cd "$checkout" && python3 "$repo/scripts/graph.py" "$active" "$version" preflight)
     fast_forward
     mv "$active" "$base/active"
+    preflight=
     active="$base/active"; checkout="$active/checkout"
   fi;;
  *) fail 'usage: release.sh patch|break [SOURCE] | inspect|resume|finish|abandon';;

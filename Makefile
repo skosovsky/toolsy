@@ -1,5 +1,20 @@
 export GOWORK := off
-MODULES := $(sort $(patsubst ./%,%,$(shell find . -type d \( -name '.*' ! -name '.' -o -name vendor \) -prune -o -type f -name go.mod -exec dirname {} \;)))
+MANIFESTS := $(shell find . -type d \( -name '.*' ! -name '.' -o -name vendor \) -prune -o -type f -name go.mod -print || echo DISCOVERY_FAILED)
+ifneq ($(filter DISCOVERY_FAILED,$(MANIFESTS)),)
+$(error module discovery failed)
+endif
+ifeq ($(filter ./go.mod,$(MANIFESTS)),)
+$(error module discovery missed root go.mod)
+endif
+MODULES := $(sort $(patsubst ./%,%,$(patsubst %/go.mod,%,$(MANIFESTS))))
+ifeq ($(strip $(MODULES)),)
+$(error empty module inventory)
+endif
+ifdef RELEASE_MODULES
+ifneq ($(strip $(MODULES)),$(strip $(RELEASE_MODULES)))
+$(error release module inventory changed)
+endif
+endif
 
 .PHONY: test test-integration test-e2e test-live cover bench fuzz
 .PHONY: lint fix modules vuln release-abandon

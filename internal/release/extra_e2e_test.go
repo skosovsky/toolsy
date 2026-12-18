@@ -109,6 +109,7 @@ func TestE2EReleaseUnsignedBreak(t *testing.T) {
 	// Arrange: enable signing and reserve the last published minor on a disposable bare remote.
 	f := newReleaseFixture(t)
 	command(t, f.repo, nil, "git", "--git-dir="+f.remote, "update-ref", "refs/tags/v0.20.9", "main")
+	command(t, f.repo, nil, "git", "--git-dir="+f.remote, "update-ref", "refs/tags/packages/refs/tags/v0.88.8", "main")
 	write(t, filepath.Join(f.repo, "docs/releases/v0.21.0/NOTICE.md"), []byte("v0.21.0"))
 	command(t, f.repo, nil, "git", "add", "docs")
 	command(t, f.repo, nil, "git", "commit", "--no-gpg-sign", "-m", "notice")
@@ -274,6 +275,12 @@ func TestE2EReleaseRejectsIncompleteInventory(t *testing.T) {
 	inspect, inspectErr := f.invoke(t, "inspect")
 	write(t, refs, original)
 	command(t, f.repo, nil, "git", "--git-dir="+f.remote, "update-ref", "refs/tags/packages/test/v0.0.1", "main")
+	version := filepath.Join(record, "version")
+	write(t, version, []byte("v0.0.2\n"))
+	if out, err := f.invoke(t, "abandon"); err == nil {
+		t.Fatalf("mismatched version archived: %s", out)
+	}
+	write(t, version, []byte("v0.0.1\n"))
 	write(t, filepath.Join(record, "modules"), []byte(".\n"))
 	abandon, abandonErr := f.invoke(t, "abandon")
 	// Assert.
@@ -305,8 +312,9 @@ func TestE2EReleasePreflightFiles(t *testing.T) {
 			if err == nil || command(t, f.repo, nil, "git", "ls-remote", "--refs", f.remote) != f.initialRefs {
 				t.Fatalf("preflight: %v %s", err, out)
 			}
-			if _, err := os.Stat(filepath.Join(f.repo, ".git/library-releases/active")); !os.IsNotExist(err) {
-				t.Fatal("bad input activated a transaction")
+			entries, err := os.ReadDir(filepath.Join(f.repo, ".git/library-releases"))
+			if err != nil || len(entries) != 0 {
+				t.Fatalf("preflight left release state: %v %v", entries, err)
 			}
 		})
 	}
