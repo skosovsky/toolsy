@@ -196,3 +196,52 @@ Fresh built-in result producers now reject `toolsy.replay_source` in envelope
 metadata with `ResultContractError.Kind == "reserved_replay_metadata"`. Only the
 execution profile replay path may attach this reserved key. Remove it from handler
 results; an external effect preceding rejection still requires reconciliation.
+
+## Offline cutover from v0.20.9
+
+The storage generation is `toolsy.journal.v2`. Its JSON object has required
+`format`, `active_records`, `active_grants`, `active_consumed`, `retired` and `retired_sha256`
+members. Verify the lowercase SHA-256 over Go encoding/json.Marshal of the
+retired map even when it is empty. This detects accidental loss of exclusions. A retired operation key is the literal prefix `operation:` plus the
+JSON tuple of namespace, scope and logical ID. A retired grant uses `grant:`
+plus its original ID. Values are the SHA-256 of the complete source archive.
+These permanent exclusions prevent both dispatch and result disclosure.
+No previous outcome or grant is active in the new generation. Renamed active
+maps prevent a v0.20.9 reader from treating a new journal as an empty store.
+Missing maps, unknown formats and mismatched links are errors.
+
+Each current binding separately requires `input_rules` equal to
+`toolsy.operation.input.v2`. Host CanonicalRules is independent. Never infer
+presence, an attachment or permission from an older digest. The cache uses
+`toolsy.cache.input.v2` exclusively. Discard old cache data after the rollback
+window. A host storage adapter must enforce the same exclusions before both
+approval issuance and claim, retain them across all snapshots and transactions,
+and preserve the complete original history separately for authenticated audit.
+
+Stop all readers and writers. Reconcile each started action with the old
+executor and authoritative downstream evidence. Unknown, in-progress and
+retry-authorized records block this cutover. Keep completed and rejected
+records, even if their grants have expired. An unused approval never becomes
+a new permission. Require verified absence of an effect or proven downstream
+idempotency with a stable key. A host may issue a new approval only for a
+separately identified intent under current authority. Record the link to the
+old operation and grant, evidence reference, current subject and scope, new
+OperationID and new grant ID. Preserve the original downstream key when relying
+on idempotency. Never change IDs to evade a dispatch exclusion.
+
+For each checkpoint supply an independently authorized current binding from
+the host registry and the current budget decision. The converter verifies
+both copies of the old binding, recomputes the source view ID, and converts
+an identified null list only with the empty manifest digest and no required
+tools. The new list is empty, with an ID recomputed over an explicit array.
+A root binding stays root. An omitted view, ambiguous identity or disagreement
+with current authority blocks transfer. Retain the state payload and codec
+version. The host must hydrate it with its actual codecs before switching,
+re-fetch rights and RunPolicy, and reserve the remaining budget against
+durable counters. Refuse zero remaining calls before constructing a session.
+`WithMaxCalls(0)` is unlimited. Checkpoints carry neither budgets nor authority.
+
+Follow the [local offline procedure](../adapters/execution/filejournal/README.md).
+Rollback before the first new write restores the entire previous generation.
+After any new write or uncertain outcome, stop all processes and reconcile the
+delta against the systems that performed the effects before deciding recovery.

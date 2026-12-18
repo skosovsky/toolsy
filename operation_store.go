@@ -2,10 +2,13 @@ package toolsy
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"maps"
 	"slices"
+	"strings"
 	"sync"
 	"time"
 	"unicode/utf8"
@@ -17,12 +20,19 @@ type OperationError struct{ Kind string }
 
 func (e *OperationError) Error() string { return "toolsy: operation " + e.Kind }
 
+const operationRetired = "retired"
+
+const journalFormat = "toolsy.journal.v2"
+
 // OperationSnapshot is the complete atomic journal image. Only trusted storage
 // adapters may restore it. Neither grants nor snapshots are model input.
 type OperationSnapshot struct {
-	Records  map[string]OperationRecord `json:"records"`
-	Grants   map[string]ApprovalGrant   `json:"grants"`
-	Consumed map[string]string          `json:"consumed"`
+	RetiredSHA256 string                     `json:"retired_sha256"`
+	Format        string                     `json:"format"`
+	Retired       map[string]string          `json:"retired"`
+	Records       map[string]OperationRecord `json:"active_records"`
+	Grants        map[string]ApprovalGrant   `json:"active_grants"`
+	Consumed      map[string]string          `json:"active_consumed"`
 }
 
 // MemoryOperationStore implements the journal transition contract, not durable
@@ -33,9 +43,17 @@ type MemoryOperationStore struct {
 }
 
 func NewMemoryOperationStore() *MemoryOperationStore {
-	return &MemoryOperationStore{mu: sync.Mutex{}, state: OperationSnapshot{
-		Records: map[string]OperationRecord{}, Grants: map[string]ApprovalGrant{}, Consumed: map[string]string{},
-	}}
+	return &MemoryOperationStore{
+		mu: sync.Mutex{},
+		state: OperationSnapshot{
+			Format:        journalFormat,
+			RetiredSHA256: retiredChecksum(map[string]string{}),
+			Retired:       map[string]string{},
+			Records:       map[string]OperationRecord{},
+			Grants:        map[string]ApprovalGrant{},
+			Consumed:      map[string]string{},
+		},
+	}
 }
 
 // RestoreOperationStore copies a trusted, complete image for atomic adapters.
@@ -54,17 +72,62 @@ func RestoreOperationStore(snapshot OperationSnapshot) (*MemoryOperationStore, e
 	if err = json.Unmarshal(raw, &s.state); err != nil {
 		return nil, err
 	}
-	if s.state.Records == nil || s.state.Grants == nil || s.state.Consumed == nil {
-		return nil, errors.New("toolsy: incomplete operation snapshot")
-	}
 	if err = validateOperationSnapshot(s.state); err != nil {
 		return nil, err
 	}
 	return s, nil
 }
 
+func (state OperationSnapshot) retired(key, id string) bool {
+	return state.Retired["operation:"+key] != "" || state.Retired["grant:"+id] != ""
+}
+
+func validRetiredKey(key string) bool {
+	if !utf8.ValidString(key) {
+		return false
+	}
+	if id, ok := strings.CutPrefix(key, "grant:"); ok {
+		return id != ""
+	}
+	tuple, ok := strings.CutPrefix(key, "operation:")
+	var parts [3]string
+	if !ok || json.Unmarshal([]byte(tuple), &parts) != nil || slices.Contains(parts[:], "") {
+		return false
+	}
+	raw, err := json.Marshal(parts)
+	return err == nil && tuple == string(raw)
+}
+
+func retiredChecksum(fences map[string]string) string {
+	raw, _ := json.Marshal(fences)
+	sum := sha256.Sum256(raw)
+	return hex.EncodeToString(sum[:])
+}
+
+func validateOperationFormat(state OperationSnapshot) error {
+	if state.RetiredSHA256 != retiredChecksum(state.Retired) {
+		return &OperationError{Kind: operationCorruptSnapshot}
+	}
+	if state.Format != journalFormat || state.Retired == nil || state.Records == nil || state.Grants == nil ||
+		state.Consumed == nil {
+		return errors.New("toolsy: incomplete operation snapshot or unsupported format")
+	}
+	for key, digest := range state.Retired {
+		if _, err := hex.DecodeString(digest); err != nil || len(digest) != 64 || !validRetiredKey(key) {
+			return &OperationError{Kind: operationCorruptSnapshot}
+		}
+	}
+	return nil
+}
+
 func validateOperationSnapshot(state OperationSnapshot) error {
+	if err := validateOperationFormat(state); err != nil {
+		return err
+	}
 	for key, record := range state.Records {
+		if state.retired(key, record.GrantID) {
+			return &OperationError{Kind: operationCorruptSnapshot}
+		}
 		if err := validateOperationRecord(key, record); err != nil {
 			return err
 		}
@@ -81,8 +144,14 @@ func validateOperationSnapshot(state OperationSnapshot) error {
 			return &OperationError{Kind: operationCorruptSnapshot}
 		}
 	}
+	return validateGrantLinks(state)
+}
+
+func validateGrantLinks(state OperationSnapshot) error {
 	for id, grant := range state.Grants {
-		if !validOperationText(id, grant.Issuer) || id != grant.ID || id == "" || grant.Issuer == "" ||
+		if state.retired(operationKey(grant.Binding), id) || !validOperationText(id, grant.Issuer) || id != grant.ID ||
+			id == "" ||
+			grant.Issuer == "" ||
 			grant.IssuedAt.IsZero() ||
 			!grant.ExpiresAt.After(grant.IssuedAt) ||
 			validateOperationBinding(grant.Binding) != nil {
@@ -145,9 +214,12 @@ func (s *MemoryOperationStore) Snapshot() OperationSnapshot {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	state := OperationSnapshot{
-		Records:  map[string]OperationRecord{},
-		Grants:   map[string]ApprovalGrant{},
-		Consumed: map[string]string{},
+		Format:        s.state.Format,
+		RetiredSHA256: s.state.RetiredSHA256,
+		Retired:       maps.Clone(s.state.Retired),
+		Records:       map[string]OperationRecord{},
+		Grants:        map[string]ApprovalGrant{},
+		Consumed:      map[string]string{},
 	}
 	for k, v := range s.state.Records {
 		state.Records[k] = cloneOperationRecord(v)
@@ -187,8 +259,13 @@ func validateOperationBinding(b OperationBinding) error {
 	) {
 		return &OperationError{Kind: operationInvalidBinding}
 	}
+	if b.InputRules != OperationInputRules {
+		return &OperationError{Kind: operationInvalidBinding}
+	}
 	if b.Namespace == "" || b.Scope == "" || b.Subject == "" || b.OperationID == "" || b.Tool == "" ||
-		b.ManifestFingerprint == "" || b.PolicyFingerprint == "" || b.CanonicalDigest == "" || b.CanonicalRules == "" {
+		b.ManifestFingerprint == "" || b.PolicyFingerprint == "" ||
+		b.CanonicalDigest == "" ||
+		b.CanonicalRules == "" {
 		return &OperationError{Kind: operationInvalidBinding}
 	}
 	return nil
@@ -209,6 +286,9 @@ func (s *MemoryOperationStore) Inspect(ctx context.Context, binding OperationBin
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if s.state.retired(operationKey(binding), "") {
+		return OperationRecord{}, false, &OperationError{Kind: operationRetired}
+	}
 	record, exists := s.state.Records[operationKey(binding)]
 	if !exists {
 		return OperationRecord{}, false, nil
@@ -232,6 +312,9 @@ func (s *MemoryOperationStore) PutGrant(ctx context.Context, grant ApprovalGrant
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if s.state.retired(operationKey(grant.Binding), grant.ID) {
+		return &OperationError{Kind: operationRetired}
+	}
 	if old, exists := s.state.Grants[grant.ID]; exists && !sameApprovalGrant(old, grant) {
 		return &OperationError{Kind: "grant_conflict"}
 	}
@@ -251,15 +334,15 @@ func (s *MemoryOperationStore) Claim(ctx context.Context, claim OperationClaim) 
 	if err := validateOperationBinding(claim.Binding); err != nil {
 		return ClaimResult{}, err
 	}
-	if !validOperationText(claim.AttemptID, claim.GrantID, claim.Issuer) || claim.AttemptID == "" ||
-		claim.Now.IsZero() ||
-		!claim.LeaseUntil.After(claim.Now) ||
-		(!claim.RequiresApproval && claim.GrantID != "") {
-		return ClaimResult{}, &OperationError{Kind: "invalid_claim"}
+	if err := validateClaimFields(claim); err != nil {
+		return ClaimResult{}, err
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	key := operationKey(claim.Binding)
+	if s.state.retired(key, claim.GrantID) {
+		return ClaimResult{}, &OperationError{Kind: operationRetired}
+	}
 	record, exists := s.state.Records[key]
 	if exists && record.Binding != claim.Binding {
 		return ClaimResult{}, &OperationError{Kind: operationBindingMismatch}
@@ -384,5 +467,15 @@ func (s *MemoryOperationStore) Resolve(ctx context.Context, resolution Operation
 	record.ResolutionProofID = resolution.ProofID
 	record.ResolvedAt = resolution.Now
 	s.state.Records[key] = record
+	return nil
+}
+
+func validateClaimFields(claim OperationClaim) error {
+	if !validOperationText(claim.AttemptID, claim.GrantID, claim.Issuer) || claim.AttemptID == "" ||
+		claim.Now.IsZero() ||
+		!claim.LeaseUntil.After(claim.Now) ||
+		(!claim.RequiresApproval && claim.GrantID != "") {
+		return &OperationError{Kind: "invalid_claim"}
+	}
 	return nil
 }

@@ -13,9 +13,20 @@ import (
 )
 
 func testOperationBinding() OperationBinding {
-	return OperationBinding{Namespace: "writes", Scope: "tenant", Subject: "user", OperationID: "intent",
-		Tool: "write", ManifestFingerprint: "manifest", ViewFingerprint: "view", PolicyFingerprint: "policy",
-		CanonicalDigest: "digest", CanonicalRules: "canonical", DownstreamKey: "downstream"}
+	return OperationBinding{
+		InputRules:          OperationInputRules,
+		Namespace:           "writes",
+		Scope:               "tenant",
+		Subject:             "user",
+		OperationID:         "intent",
+		Tool:                "write",
+		ManifestFingerprint: "manifest",
+		ViewFingerprint:     "view",
+		PolicyFingerprint:   "policy",
+		CanonicalDigest:     "digest",
+		CanonicalRules:      "canonical",
+		DownstreamKey:       "downstream",
+	}
 }
 
 func testOperationClaim(now time.Time) OperationClaim {
@@ -68,7 +79,11 @@ func TestApprovalBindsEveryField(t *testing.T) {
 			// Act.
 			decision, err := store.Claim(context.Background(), claim)
 			// Assert: changed namespaces/scopes/IDs cannot reuse this grant either.
-			require.ErrorContains(t, err, "binding_mismatch")
+			if fields.Field(i).Name == "InputRules" {
+				require.ErrorContains(t, err, "invalid_binding")
+			} else {
+				require.ErrorContains(t, err, "binding_mismatch")
+			}
 			assert.False(t, decision.Dispatch)
 			assert.Empty(t, store.Snapshot().Consumed)
 		})

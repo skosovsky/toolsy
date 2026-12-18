@@ -149,7 +149,7 @@ func (p *OperationProfile) binding(call PreparedCall, intent OperationIntent) (O
 	if err != nil {
 		return OperationBinding{}, err
 	}
-	binding := OperationBinding{
+	binding := OperationBinding{InputRules: OperationInputRules,
 		Namespace:           intent.Namespace,
 		Scope:               intent.Scope,
 		Subject:             intent.Subject,
@@ -181,7 +181,7 @@ func operationInputDigest(input ToolInput, hostDigest string) (string, error) {
 		Args        []byte            `json:"args"`
 		Attachments []cacheAttachment `json:"attachments"`
 		HostDigest  []byte            `json:"host_digest"`
-	}{Rules: "toolsy.operation.input.v2", Args: input.ArgsJSON, Attachments: attachments, HostDigest: []byte(hostDigest)})
+	}{Rules: OperationInputRules, Args: input.ArgsJSON, Attachments: attachments, HostDigest: []byte(hostDigest)})
 	if err != nil {
 		return "", NewInternalError(err)
 	}

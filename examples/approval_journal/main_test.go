@@ -18,6 +18,7 @@ func TestOrdinaryHostPendingApproveRestartReplay(t *testing.T) {
 	// Act/Assert: pending alone cannot create an external receipt.
 	require.NoError(t, run(context.Background(), cfg, &output))
 	assert.Contains(t, output.String(), "pending action=")
+	assert.Contains(t, output.String(), "rules=toolsy.operation.input.v2")
 	_, err := os.Stat(filepath.Join(cfg.Directory, "effects.jsonl"))
 	require.ErrorIs(t, err, os.ErrNotExist)
 	cfg.Approve = true

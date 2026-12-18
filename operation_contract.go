@@ -24,11 +24,15 @@ type OperationStoreError struct {
 func (e *OperationStoreError) Error() string { return "toolsy: operation store unavailable" }
 func (e *OperationStoreError) Unwrap() error { return e.Cause }
 
+// OperationInputRules identifies the library-owned binding algorithm.
+const OperationInputRules = "toolsy.operation.input.v2"
+
 // OperationBinding binds one host-defined logical intent to authorized inputs.
 // Scope/Subject are opaque host identifiers, not library business identity types.
 // CanonicalDigest may be keyed by the host when arguments contain secret refs.
 // All persisted binding fields are UTF-8 text. CanonicalDigest is the library hash.
 type OperationBinding struct {
+	InputRules          string `json:"input_rules"`
 	Namespace           string `json:"namespace"`
 	Scope               string `json:"scope"`
 	Subject             string `json:"subject"`

@@ -116,8 +116,8 @@ func run(ctx context.Context, cfg config, out io.Writer) error {
 	if !toolsy.IsControlError(err) || !errors.As(err, &pending) {
 		return err
 	} // completed replays; unknown/conflict never gets a new grant.
-	if _, writeErr := fmt.Fprintf(out, "pending action=%s\n", pending.Challenge.DisplayJSON); writeErr != nil {
-		return writeErr
+	if err = showChallenge(out, pending.Challenge); err != nil {
+		return err
 	}
 	if !cfg.Approve {
 		return nil
@@ -187,4 +187,12 @@ func appendReceipt(path string, args writeArgs) (err error) {
 		return err
 	}
 	return file.Sync()
+}
+
+func showChallenge(out io.Writer, c toolsy.ApprovalChallenge) error {
+	if c.Binding.InputRules != toolsy.OperationInputRules {
+		return errors.New("unexpected approval binding rules")
+	}
+	_, err := fmt.Fprintf(out, "pending action=%s rules=%s\n", c.DisplayJSON, c.Binding.InputRules)
+	return err
 }

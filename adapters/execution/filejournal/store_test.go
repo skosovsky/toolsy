@@ -24,7 +24,7 @@ import (
 )
 
 func journalBinding() toolsy.OperationBinding {
-	return toolsy.OperationBinding{
+	return toolsy.OperationBinding{InputRules: toolsy.OperationInputRules,
 		Namespace:           "writes",
 		Scope:               "tenant",
 		Subject:             "subject",
@@ -409,6 +409,41 @@ func TestJournalReadIdentity(t *testing.T) {
 			after, readErr := os.ReadFile(path)
 			require.NoError(t, readErr)
 			require.Equal(t, damaged, after)
+		})
+	}
+}
+
+func TestJournalClaimPersistenceFailures(t *testing.T) {
+	for _, failure := range []string{"write", "file-sync", "directory-sync"} {
+		t.Run(failure, func(t *testing.T) {
+			now := time.Now()
+			path := filepath.Join(t.TempDir(), "operations.json")
+			s := seedJournal(t, path, now)
+			if failure == "write" {
+				s.write = func(*os.File, []byte) (int, error) { return 0, os.ErrPermission }
+			}
+			s.syncFile = func(f *os.File) error {
+				if failure == "file-sync" || failure == "directory-sync" && f.Name() == filepath.Dir(path) {
+					return os.ErrPermission
+				}
+				return f.Sync()
+			}
+
+			decision, err := s.Claim(t.Context(), journalClaim(now))
+
+			require.ErrorIs(t, err, os.ErrPermission)
+			require.False(t, decision.Dispatch)
+			restarted, e := Open(path, 0)
+			require.NoError(t, e)
+			record, ok, e := restarted.Inspect(t.Context(), journalBinding())
+			require.NoError(t, e)
+			require.Equal(t, failure == "directory-sync", ok)
+			if ok {
+				require.Equal(t, toolsy.OperationInProgress, record.State)
+				retry, claimErr := restarted.Claim(t.Context(), journalClaim(now))
+				require.NoError(t, claimErr)
+				require.False(t, retry.Dispatch)
+			}
 		})
 	}
 }

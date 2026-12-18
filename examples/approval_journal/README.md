@@ -44,3 +44,16 @@ validation does not authenticate them. Same-operation recovery retains its origi
 grant and requires AllowRecovery, unexpired approval and trusted reconciliation.
 A fresh approval cannot replace an expired original. Audited reauthorization/new
 intent belongs to the host; see the [operation contract](../../docs/execution-contract.md#approval-and-operation-journal-contract).
+
+## Switching journals
+
+The challenge prints the required input rules. Approve only the current
+`toolsy.operation.input.v2` binding. For pre-upgrade directories follow the
+[offline migration](../../adapters/execution/filejournal/README.md#offline-migration-from-v0209)
+before starting this example. Preserve the old effects.jsonl as independent
+receipt evidence and reconcile it with the journal. The converter does not
+move this external log. New receipts start a separate log in the verified
+`-directory /absolute/target/current`. Its path participates in the new
+binding. A retired ID remains blocked there even with `-approve`. Never start
+against an empty directory to bypass a conflict or reuse a different ID for
+the same action.

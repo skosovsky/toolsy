@@ -1,0 +1,60 @@
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"time"
+
+	"github.com/skosovsky/toolsy"
+	"github.com/skosovsky/toolsy/adapters/execution/filejournal"
+)
+
+func check(err error) {
+	if err != nil {
+		panic(err)
+	}
+}
+func main() {
+	d := os.Args[1]
+	ctx := context.Background()
+	s, e := filejournal.Open(filepath.Join(d, "operations.json"), 0)
+	check(e)
+	now := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+	b := toolsy.OperationBinding{Namespace: "writes", Scope: "tenant", Subject: "subject", OperationID: "done", Tool: "write", ManifestFingerprint: "manifest", PolicyFingerprint: "policy", CanonicalDigest: "old", CanonicalRules: "host", DownstreamKey: "key"}
+	g := toolsy.ApprovalGrant{ID: "spent", Issuer: "host", IssuedAt: now, ExpiresAt: now.Add(time.Hour), Binding: b}
+	check(s.PutGrant(ctx, g))
+	c, e := s.Claim(ctx, toolsy.OperationClaim{Binding: b, AttemptID: "attempt", GrantID: g.ID, Issuer: "host", RequiresApproval: true, Now: now, LeaseUntil: now.Add(time.Minute)})
+	check(e)
+	if !c.Dispatch {
+		panic("missing claim")
+	}
+	check(s.Finish(ctx, toolsy.OperationFinish{Binding: b, AttemptID: "attempt", State: toolsy.OperationCompleted, Result: []byte("receipt")}))
+	g.ID = "pending"
+	g.Binding.OperationID = "pending"
+	g.Binding.DownstreamKey = "other"
+	check(s.PutGrant(ctx, g))
+	tool, e := toolsy.NewTool("write", "write", func(context.Context, *toolsy.RunEnv, struct{}) (string, error) { panic("unexpected dispatch") })
+	check(e)
+	r, e := toolsy.NewRegistryBuilder().Add(tool).Build()
+	check(e)
+	codecs := toolsy.NewStateCodecRegistry()
+	check(toolsy.RegisterJSONCodec[string](codecs, "cursor"))
+	session, e := toolsy.NewSession(r, toolsy.WithStateCodecRegistry(codecs))
+	check(e)
+	check(toolsy.SetSessionState(session, "cursor", "preserved"))
+	save(d, "root", session)
+	v, e := r.View(toolsy.RegistryViewSpec{ToolNames: []string{}})
+	check(e)
+	session, e = v.NewSession()
+	check(e)
+	save(d, "empty", session)
+}
+func save(d, name string, s *toolsy.Session) {
+	cp, e := s.ExportCheckpoint()
+	check(e)
+	raw, e := json.Marshal(cp)
+	check(e)
+	check(os.WriteFile(filepath.Join(d, name+".checkpoint.json"), raw, 0600))
+}
