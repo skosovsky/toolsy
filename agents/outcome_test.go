@@ -62,6 +62,7 @@ func stepFrame(id, status string, last bool) string {
 func TestDelegateTerminalOutcomes(t *testing.T) {
 	var tests []struct {
 		Name    string  `json:"name"`
+		Ending  string  `json:"ending"`
 		Status  string  `json:"status"`
 		Last    bool    `json:"last"`
 		Outcome Outcome `json:"outcome"`
@@ -80,7 +81,11 @@ func TestDelegateTerminalOutcomes(t *testing.T) {
 					_, _ = w.Write([]byte(`{"task_id":"t","artifacts":[]}`))
 					return
 				}
-				_, _ = w.Write([]byte(stepFrame("s", tt.Status, tt.Last)))
+				frame := stepFrame("s", tt.Status, tt.Last)
+				if tt.Ending != "" {
+					frame = strings.TrimSuffix(frame, "\n\n") + tt.Ending
+				}
+				_, _ = w.Write([]byte(frame))
 			}))
 			defer server.Close()
 			client := mustClient(t, server.URL, WithAllowPrivateIPs(true), WithStreamPolicy(testPolicy()))

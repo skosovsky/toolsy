@@ -187,10 +187,15 @@ func parseSSEStepsWithState(
 			}
 		}
 		eventBytes += len(token)
-		line := strings.TrimSuffix(strings.TrimSuffix(token, "\n"), "\r")
 		if eventBytes > maxStreamBytes {
 			return lastID, done, yieldedAny, textprocessor.NewReadLimitError("SSE event", maxStreamBytes, nil)
 		}
+		// A final fragment counts against the budget but cannot terminate an event.
+		line, terminated := strings.CutSuffix(token, "\n")
+		if !terminated {
+			continue
+		}
+		line = strings.TrimSuffix(line, "\r")
 		if line != "" {
 			if (line == "id" || strings.HasPrefix(line, "id:")) && !strings.ContainsRune(line, 0) {
 				idPresent = true
