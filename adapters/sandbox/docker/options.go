@@ -62,6 +62,7 @@ type options struct {
 	policy        Policy
 	workspaceRoot string
 	client        Client
+	clientSet     bool
 }
 
 // WithPolicy selects mandatory enforceable bounds; CPUQuota is microseconds per 100ms period.
@@ -85,9 +86,12 @@ func WithImageMapping(images map[string]string) Option {
 // WithMemoryLimit selects a mandatory memory bound; nonpositive values are rejected.
 func WithMemoryLimit(bytes int64) Option { return func(o *options) { o.policy.MemoryBytes = bytes } }
 
-// WithClient injects a client. Info must truthfully report mandatory cgroup capabilities;
+// WithClient injects a non-nil client. Info must truthfully report mandatory cgroup capabilities;
 // the client must target a local daemon with access to the workspace paths.
-func WithClient(client Client) Option { return func(o *options) { o.client = client } }
+func WithClient(client Client) Option {
+	return func(o *options) { o.client = client; o.clientSet = true }
+}
+
 func defaultRuntimes() map[string]Runtime {
 	return map[string]Runtime{
 		languageBash: {

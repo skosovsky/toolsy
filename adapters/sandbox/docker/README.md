@@ -94,6 +94,8 @@ limit and independent transport causes, including those joined with a
 transport cancellation. This includes a read that unblocks only when the
 log deadline closes the stream. The transport interruption itself stays internal.
 
+Omit WithClient to use the default client. New rejects a nil option, a nil
+client interface or a typed nil client pointer before contacting the daemon.
 WithClient accepts the exported focused Client interface. It contains only daemon
 capability discovery and owned container lifecycle/log methods; the Moby SDK client
 satisfies it directly. Custom ports must report capabilities truthfully, respect

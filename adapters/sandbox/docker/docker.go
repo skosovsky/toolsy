@@ -8,6 +8,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"reflect"
 	"sort"
 	"strings"
 	"sync"
@@ -78,9 +79,13 @@ func New(opts ...Option) (*Sandbox, error) {
 		runtimes:      defaultRuntimes(),
 		policy:        DefaultPolicy(),
 		client:        nil,
+		clientSet:     false,
 		workspaceRoot: "",
 	}
 	for _, opt := range opts {
+		if opt == nil {
+			return nil, errors.New("docker sandbox: nil option")
+		}
 		opt(&o)
 	}
 
@@ -101,19 +106,9 @@ func New(opts ...Option) (*Sandbox, error) {
 		}
 	}
 
-	cli := o.client
-	if cli == nil {
-		native, err := client.New(client.WithHostFromEnv())
-		if err != nil {
-			return nil, fmt.Errorf("docker sandbox: create client: %w", err)
-		}
-		cli = native
-	}
-	if native, ok := cli.(*client.Client); ok && !strings.HasPrefix(native.DaemonHost(), "unix://") {
-		if o.client == nil {
-			_ = native.Close()
-		}
-		return nil, errors.New("docker sandbox: local unix daemon required for workspace bind")
+	cli, err := o.localClient()
+	if err != nil {
+		return nil, err
 	}
 
 	languages := make([]string, 0, len(o.runtimes))
@@ -129,6 +124,30 @@ func New(opts ...Option) (*Sandbox, error) {
 		policy:        o.policy,
 		workspaceRoot: o.workspaceRoot,
 	}, nil
+}
+
+func (o options) localClient() (Client, error) {
+	cli := o.client
+	if o.clientSet {
+		value := reflect.ValueOf(cli)
+		if cli == nil || (value.Kind() == reflect.Pointer && value.IsNil()) {
+			return nil, errors.New("docker sandbox: nil client")
+		}
+	} else {
+		native, err := client.New(client.WithHostFromEnv())
+		if err != nil {
+			return nil, fmt.Errorf("docker sandbox: create client: %w", err)
+		}
+		cli = native
+	}
+	if native, ok := cli.(*client.Client); ok && !strings.HasPrefix(native.DaemonHost(), "unix://") {
+		if !o.clientSet {
+			_ = native.Close()
+		}
+		return nil, errors.New("docker sandbox: local unix daemon required for workspace bind")
+	}
+
+	return cli, nil
 }
 
 // SupportedLanguages returns a sorted copy of configured languages.
