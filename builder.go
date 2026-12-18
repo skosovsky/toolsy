@@ -386,6 +386,9 @@ func (t *tool) Execute(ctx context.Context, env *RunEnv, input ToolInput, yield 
 
 // wrapHandlerError passes through [ToolError] and control errors; wraps other errors as internal [ToolError].
 func wrapHandlerError(err error) error {
+	if accessDenial(err) != nil {
+		return err
+	}
 	if requiresOutcomeReconciliation(err) {
 		return NewInternalError(err)
 	}

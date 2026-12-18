@@ -194,6 +194,9 @@ func executionErrorFromChunk(c Chunk) *ToolError {
 }
 
 func toolErrorFromRunCall(err error) *ToolError {
+	if denied := accessDenial(err); denied != nil {
+		return denied
+	}
 	if isContextInterrupt(err) {
 		return nil
 	}
@@ -207,10 +210,7 @@ func runCallInfraError(err error) bool {
 	if err == nil {
 		return false
 	}
-	if isContextInterrupt(err) {
-		return true
-	}
-	if errors.Is(err, ErrStreamAborted) {
+	if accessDenial(err) == nil && (isContextInterrupt(err) || errors.Is(err, ErrStreamAborted)) {
 		return true
 	}
 	te, ok := AsToolError(err)

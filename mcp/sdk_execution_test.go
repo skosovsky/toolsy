@@ -265,3 +265,40 @@ func TestSDKUnsupportedExportModesRejectedBeforeEffects(t *testing.T) {
 		require.Zero(t, calls.Load())
 	}
 }
+
+func TestSDKDeniedAuthorizerDoesNotRequestApproval(t *testing.T) {
+	// Arrange.
+	var prompts, calls atomic.Int32
+	pay, err := toolsy.NewTool(
+		"pay",
+		"pay",
+		func(context.Context, *toolsy.RunEnv, struct{}) (string, error) { calls.Add(1); return "paid", nil },
+	)
+	require.NoError(t, err)
+	reg, err := toolsy.NewRegistry(pay)
+	require.NoError(t, err)
+	policy, err := toolsy.NewAuthorizerPolicy(
+		toolsy.AuthorizerFunc(
+			func(context.Context, toolsy.PolicyRequest) error { return &toolsy.PendingApprovalError{} },
+		),
+	)
+	require.NoError(t, err)
+	view, err := reg.View(toolsy.RegistryViewSpec{ToolNames: reg.ToolNames(), Policy: policy, PolicyID: "gate"})
+	require.NoError(t, err)
+	server, err := Export(view, ExportConfig{
+		Names: reg.ToolNames(), Implementation: &sdk.Implementation{Name: "gate", Version: "1"},
+		Resolve: func(context.Context, sdk.Request) (toolsy.CallContext, error) { return toolsy.CallContext{}, nil },
+		Control: func(context.Context, *sdk.CallToolRequest, error) (*sdk.CallToolResult, error) {
+			prompts.Add(1)
+			return &sdk.CallToolResult{InputRequests: sdk.InputRequestMap{}, RequestState: "denied"}, nil
+		},
+	})
+	require.NoError(t, err)
+	session := authenticatedSDKPair(t, server)
+	// Act.
+	_, err = session.CallTool(t.Context(), &sdk.CallToolParams{Name: "pay", Arguments: json.RawMessage(`{}`)})
+	// Assert.
+	require.Error(t, err)
+	require.Zero(t, prompts.Load())
+	require.Zero(t, calls.Load())
+}

@@ -927,3 +927,17 @@ func TestAC4CacheReplayEffects(t *testing.T) {
 		t.Fatalf("first=%+v second=%+v calls=%d effects=%d", first, second, calls.Load(), effects.Load())
 	}
 }
+
+func TestAuthorizationDiagnosticsDoNotGrantApproval(t *testing.T) {
+	// Arrange.
+	for _, cause := range []error{context.DeadlineExceeded, &toolsy.PendingApprovalError{}} {
+		denied := toolsy.NewPolicyDeniedErrorFrom(cause)
+		// Act.
+		decision := recipe.Classify(toolsy.ToolOutcome{}, denied)
+		summary := toolsy.ErrorChunkSummaryText(toolsy.Chunk{}, denied)
+		// Assert.
+		if decision != recipe.Deny || strings.Contains(summary, "Retry later") {
+			t.Errorf("decision=%s summary=%q", decision, summary)
+		}
+	}
+}

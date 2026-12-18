@@ -125,11 +125,24 @@ func NewCapabilityDeniedError(toolName string, view RegistryViewSnapshot) *ToolE
 	}
 }
 
+// decisionCauseError preserves the origin of a denial even with a host-defined
+// code. Keep the original error reachable for host diagnostics.
+type decisionCauseError struct{ cause error }
+
+func (*decisionCauseError) policyDecision() {}
+func (c *decisionCauseError) Error() string { return c.cause.Error() }
+func (c *decisionCauseError) Unwrap() error { return c.cause }
+
 // An authorization failure can wrap a local timeout, cancellation or
 // control sentinel for diagnostics. Only the outer decision owns delivery.
 func accessDenial(err error) *ToolError {
 	te, ok := AsToolError(err)
-	if !ok || te == nil || (te.Code != CodePolicyDenied && te.Code != CodeCapabilityDenied) {
+	if !ok || te == nil {
+		return nil
+	}
+	// A nested denial does not own an outer handler or journal failure.
+	_, decision := te.Err.(interface{ policyDecision() })
+	if !decision && te.Code != CodePolicyDenied && te.Code != CodeCapabilityDenied {
 		return nil
 	}
 	if requiresOutcomeReconciliation(err) && !requiresOutcomeReconciliation(te) {
@@ -157,7 +170,7 @@ func decisionError(d Decision) error {
 		Retryable:   d.Retryable,
 		FixableArgs: append([]string(nil), d.FixableArgs...),
 		SafeMessage: d.SafeMessage,
-		Err:         d.Err,
+		Err:         &decisionCauseError{cause: d.Err},
 	}
 }
 

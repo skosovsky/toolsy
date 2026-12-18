@@ -391,7 +391,8 @@ func journalDecision(err, business error) string {
 			return Fault
 		}
 	}
-	if errors.As(err, &pending) || errors.As(business, &pending) {
+	if (toolsy.IsControlError(err) && errors.As(err, &pending)) ||
+		(toolsy.IsControlError(business) && errors.As(business, &pending)) {
 		return Approval
 	}
 	return ""

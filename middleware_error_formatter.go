@@ -70,6 +70,9 @@ func unwrapInterruptErr(err error) error {
 }
 
 func formatExecutionError(err error) string {
+	if denied := accessDenial(err); denied != nil {
+		return formatToolErrorMessage(denied)
+	}
 	if requiresOutcomeReconciliation(err) {
 		return outcomeReconciliationMessage
 	}

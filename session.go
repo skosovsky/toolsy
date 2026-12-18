@@ -32,7 +32,7 @@ func (t *SessionTrack) consumeCallAttempt() error {
 	return nil
 }
 
-// CallAttempts counts outer Execute/RunCall admissions, including budget rejection,
+// CallAttempts counts outer Execute, ExecuteIter and RunCall admissions, including budget rejection,
 // subsequent environment/registry/argument errors, cancellation and replay. A nil
 // registry or RunPolicy rejection consumes nothing. Internal retries count once.
 func (t *SessionTrack) CallAttempts() int64 {

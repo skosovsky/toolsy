@@ -252,8 +252,9 @@ func executeExportCall(ctx context.Context, view *toolsy.RegistryView, config Ex
 		return nil, &BridgeError{Kind: "export delivery", Cause: collector.sticky}
 	}
 	if err != nil {
-		var pending *toolsy.PendingApprovalError
-		if config.Control != nil && (toolsy.IsControlError(err) || errors.As(err, &pending)) {
+		// A real pending approval unwraps to ErrPause. Diagnostic causes
+		// inside a denial do not authorize an interaction with the client.
+		if config.Control != nil && toolsy.IsControlError(err) {
 			result, controlErr := config.Control(ctx, req, err)
 			if controlErr != nil {
 				return nil, &BridgeError{Kind: "export control", Cause: controlErr}

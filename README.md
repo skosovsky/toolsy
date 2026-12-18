@@ -542,7 +542,7 @@ requires names in the visible catalog at construction; it does not require calls
 or act as another whitelist. Direct `Registry.Execute` does not apply RunPolicy;
 use `Registry.View` for static visibility and capability policy.
 
-`WithMaxCalls(n)` limits outer `Execute`/`RunCall` admissions, with zero unlimited
+`WithMaxCalls(n)` limits outer `Execute`, `ExecuteIter` and `RunCall` admissions, with zero unlimited
 and negatives rejected by construction. `Track().CallAttempts()` counts attempts
 that pass session selection, including budget rejection, environment/argument
 errors, cancellation and replay. A nil registry or a rejection by

@@ -190,4 +190,8 @@ underlying cause remains available through `errors.Is` in Go. The adapter
 uses a generic wire reason. With a live caller, a timeout, control sentinel
 or stream abort inside that cause cannot suppress the iterator error or
 replace a batch denial with a control signal. Caller cancellation and
-consumer abort still interrupt delivery.
+consumer abort still interrupt delivery. A denied policy decision keeps its
+host-supplied code even when propagated by a nested handler. An approval
+error inside the authorizer's diagnostic chain cannot initiate an MCP
+interaction. Check `IsControlError` before interpreting an approval signal
+with `errors.As`.
