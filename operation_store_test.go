@@ -210,3 +210,27 @@ func TestOperationAttemptIdentityCannotBeRecycled(t *testing.T) {
 	assert.Equal(t, []string{"worker-a", "worker-b", "worker-c"}, decision.Record.Attempts)
 	assert.Equal(t, "verified absence", decision.Record.ResolutionProofID)
 }
+
+func TestOperationRejectsLossyIdentity(t *testing.T) {
+	for _, mutate := range []func(*ApprovalGrant){
+		func(g *ApprovalGrant) { g.Binding.CanonicalRules = "rules-\xff" },
+		func(g *ApprovalGrant) { g.Binding.Subject = "subject-\xff" },
+		func(g *ApprovalGrant) { g.Binding.DownstreamKey = "key-\xff" },
+		func(g *ApprovalGrant) { g.Issuer = "issuer-\xff" },
+		func(g *ApprovalGrant) { g.ID = "id-\xff" },
+	} {
+		// Arrange.
+		grant := testApprovalGrant(time.Unix(1000, 0))
+		mutate(&grant)
+		store := NewMemoryOperationStore()
+		snapshot := store.Snapshot()
+		snapshot.Grants[grant.ID] = grant
+		// Act.
+		err := store.PutGrant(t.Context(), grant)
+		_, restoreErr := RestoreOperationStore(snapshot)
+		// Assert.
+		require.Error(t, err)
+		require.Empty(t, store.Snapshot().Grants)
+		require.Error(t, restoreErr)
+	}
+}

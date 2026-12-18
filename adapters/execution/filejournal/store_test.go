@@ -350,3 +350,30 @@ func TestJournalRejectsUnusedGrantBeforeDispatch(t *testing.T) {
 	assert.True(t, found)
 	assert.Equal(t, toolsy.OperationCompleted, record.State)
 }
+
+func TestJournalCanonicalRulesIdentity(t *testing.T) {
+	// Arrange.
+	path := filepath.Join(t.TempDir(), "journal.json")
+	store, err := Open(path, 0)
+	require.NoError(t, err)
+	now := time.Unix(1000, 0)
+	grant := toolsy.ApprovalGrant{
+		ID:        "grant",
+		Issuer:    "host",
+		Binding:   journalBinding(),
+		IssuedAt:  now,
+		ExpiresAt: now.Add(time.Hour),
+	}
+	grant.Binding.CanonicalRules = "rules-\xff"
+	claim := journalClaim(now)
+	claim.Binding.CanonicalRules = "rules-\ufffd"
+	// Act.
+	putErr := store.PutGrant(t.Context(), grant)
+	reopened, err := Open(path, 0)
+	require.NoError(t, err)
+	decision, claimErr := reopened.Claim(t.Context(), claim)
+	// Assert.
+	require.Error(t, putErr)
+	require.Error(t, claimErr)
+	require.False(t, decision.Dispatch)
+}

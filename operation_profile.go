@@ -11,7 +11,9 @@ import (
 )
 
 // OperationIntent comes from an authenticated host, never model arguments.
-// CanonicalDigest binds host dependencies, including secret identity changes.
+// Text identifiers, including CanonicalRules, must be valid UTF-8.
+// CanonicalDigest accepts binary strings and binds host dependencies,
+// including secret identity changes.
 // The library additionally binds final argument bytes and attachments.
 // DisplayJSON is a bounded redacted description of the prepared action.
 type OperationIntent struct {
@@ -114,6 +116,8 @@ func validateOperationProfileConfig(config OperationProfileConfig) error {
 		reason = "host preparation is nil"
 	case isNilValue(config.Codec):
 		reason = "result codec is nil"
+	case !validOperationText(config.Issuer):
+		reason = "issuer must be UTF-8"
 	case config.Issuer == "":
 		reason = "issuer is empty"
 	case config.Clock == nil:
@@ -129,6 +133,9 @@ func validateOperationProfileConfig(config OperationProfileConfig) error {
 }
 
 func (p *OperationProfile) binding(call PreparedCall, intent OperationIntent) (OperationBinding, error) {
+	if !validOperationText(intent.AttemptID, intent.GrantID) {
+		return OperationBinding{}, &OperationError{Kind: "invalid_claim"}
+	}
 	h := sha256.New()
 	if err := writeManifestDigest(h, call.Manifest); err != nil {
 		return OperationBinding{}, err
@@ -163,7 +170,7 @@ func (p *OperationProfile) binding(call PreparedCall, intent OperationIntent) (O
 // if the host's opaque dependency identity remains unchanged.
 func operationInputDigest(input ToolInput, hostDigest string) (string, error) {
 	if hostDigest == "" {
-		return "", &OperationError{Kind: "invalid_binding"}
+		return "", &OperationError{Kind: operationInvalidBinding}
 	}
 	attachments := make([]cacheAttachment, len(input.Attachments))
 	for i, attachment := range input.Attachments {

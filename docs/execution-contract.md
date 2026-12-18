@@ -8,7 +8,7 @@ A wrapper applies current delivery class and metadata to fresh captured outcomes
 
 `toolsy.replay_source` is library-owned replay provenance, not wrapper configuration. Policy constructors reject this key in `EnvelopeMetadata`, regardless of its value. Runtime metadata overlays must also preserve the original replay source: repeated or nested transforms cannot turn a replay into a fresh outcome. Its string value is `result_cache` or `completed_operation`. Host reducers apply effects only on fresh outcomes, never on either replay source. Metadata is provenance from a trusted execution profile, not authorization or authenticity of arbitrary custom tools.
 
-Snapshots preserve host-owned Go types rather than JSON-round-tripping typed values. Exported struct fields, pointer/map/slice/array data and cycles are defensively copied. Opaque private state, channel/function values and pointer-key identity are host-owned: hosts must keep those immutable for the invocation and supply trusted opaque binding for state affecting authorization/action. The library neither reflects into private fields nor manufactures a domain identity from model data. Repeated references/cycles are preserved within one cloned value, not as a universal alias graph across independently cloned components or overlapping subslices of different lengths. Slice capacity is not preserved. Delivery does not promise a deep copy of every borrowed host object; keep opaque/borrowed values immutable while they are consumed. See [result algebra and migration](migration-task41.md).
+Snapshots preserve host-owned Go types rather than JSON-round-tripping typed values. Exported struct fields, pointer/map/slice/array data and cycles are defensively copied. Opaque private state, channel/function values and pointer-key identity are host-owned: hosts must keep those immutable for the invocation and supply trusted opaque binding for state affecting authorization/action. The copier uses reflection on its own struct copy to replace embedded references, including unexported ones that promote public fields. Codec comparisons include private representation. The host supplies the domain identity. Repeated references/cycles are preserved within one cloned value, not as a universal alias graph across independently cloned components or overlapping subslices of different lengths. Slice capacity is not preserved. Delivery does not promise a deep copy of every borrowed host object; keep opaque/borrowed values immutable while they are consumed. See [result algebra and migration](migration-task41.md).
 
 ## Final input and identity in v0.21.0
 
@@ -61,7 +61,11 @@ The operation digest uses `toolsy.operation.input.v2` and the cache key uses
 `toolsy.cache.input.v2`. Both include the exact final bytes as binary data,
 including whitespace, key order and escape spelling. The operation still
 binds the host digest and separate CanonicalRules. The cache still binds
-the host partition. Both bind attachment order, MIME and contents. Stop
+the host partition. Both bind attachment order, MIME and contents.
+Host dependency digests, partitions and MIME are binary-safe. Persisted
+operation identifiers, including CanonicalRules, must be valid UTF-8.
+Invalid identifiers fail before approval or storage. CallContext.Values
+and argument metadata retain the difference between nil and an empty map. Stop
 writers and migrate journal state before changing generations. Discard
 old cache entries. There is no lookup under the old rules.
 

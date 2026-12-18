@@ -147,7 +147,7 @@ func preparedContextSnapshot(call CallContext) CallContext {
 	call.Metadata = cloneCallMetadata(call.Metadata)
 	call.Subject = deepCloneValue(call.Subject)
 	call.Scope = deepCloneValue(call.Scope)
-	call.Values = deepCloneMap(call.Values)
+	call.Values = cloneTypedArgValue(call.Values)
 	return call
 }
 

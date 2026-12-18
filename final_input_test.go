@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strconv"
 	"testing"
 	"time"
 
@@ -817,4 +818,55 @@ func TestFinalRuntimeContext(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, 10, user.Amount)
 	require.Equal(t, 30, observed)
+}
+
+func TestFinalContextPresence(t *testing.T) {
+	// Arrange.
+	var policy, partitions, effects []bool
+	tool, err := NewTool("values", "values", func(_ context.Context, env *RunEnv, _ struct{}) (string, error) {
+		explicit := env.CallContext().Values != nil
+		effects = append(effects, explicit)
+		return strconv.FormatBool(explicit), nil
+	})
+	require.NoError(t, err)
+	cache, err := NewResultCache(
+		NewMemoryResultCacheStore(),
+		allowTestCacheReuse,
+		func(_ context.Context, c PreparedCall) (string, error) {
+			explicit := c.Context.Values != nil
+			partitions = append(partitions, explicit)
+			return strconv.FormatBool(explicit), nil
+		},
+		JSONResultCodec[string, string]{},
+		0,
+	)
+	require.NoError(t, err)
+	reg := mustBuildRegistry(
+		t,
+		[]Tool{tool},
+		WithExecutionProfile(cache),
+		WithPolicy("presence", PolicyFunc(func(_ context.Context, r PolicyRequest) Decision {
+			policy = append(policy, r.CallContext.Values != nil)
+			return AllowDecision()
+		})),
+	)
+	// Act.
+	for _, values := range []map[string]any{nil, {}, {}} {
+		err = reg.Execute(
+			t.Context(),
+			ToolCall{
+				ToolName:    "values",
+				CallContext: CallContext{Values: values},
+				Input:       ToolInput{ArgsJSON: []byte("{}")},
+			},
+			func(Chunk) error { return nil },
+		)
+		require.NoError(t, err)
+	}
+	metadata := cloneValidatedArgs(ValidatedArgs[int]{Metadata: map[string]any{}})
+	// Assert.
+	require.Equal(t, []bool{false, true, true}, policy)
+	require.Equal(t, policy, partitions)
+	require.Equal(t, []bool{false, true}, effects)
+	require.NotNil(t, metadata.Metadata)
 }

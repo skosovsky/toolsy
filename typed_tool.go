@@ -320,7 +320,7 @@ func cloneValidatedArgs[T any](in ValidatedArgs[T]) ValidatedArgs[T] {
 }
 
 func cloneArgsMetadata(in map[string]any) map[string]any {
-	return deepCloneMap(in)
+	return cloneTypedArgValue(in)
 }
 
 func cloneTypedArgValue[T any](in T) T {

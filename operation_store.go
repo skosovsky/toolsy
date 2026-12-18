@@ -8,6 +8,7 @@ import (
 	"slices"
 	"sync"
 	"time"
+	"unicode/utf8"
 )
 
 // OperationError is a non-retryable operation decision. Unknown outcomes require
@@ -41,6 +42,10 @@ func NewMemoryOperationStore() *MemoryOperationStore {
 // It validates structural consistency in both directions, not authenticity or
 // external outcome truth. Historical approval expiry does not invalidate an image.
 func RestoreOperationStore(snapshot OperationSnapshot) (*MemoryOperationStore, error) {
+	// Check identities before encoding/json can substitute U+FFFD.
+	if err := validateOperationSnapshot(snapshot); err != nil {
+		return nil, err
+	}
 	raw, err := json.Marshal(snapshot)
 	if err != nil {
 		return nil, err
@@ -77,7 +82,8 @@ func validateOperationSnapshot(state OperationSnapshot) error {
 		}
 	}
 	for id, grant := range state.Grants {
-		if id != grant.ID || id == "" || grant.Issuer == "" || grant.IssuedAt.IsZero() ||
+		if !validOperationText(id, grant.Issuer) || id != grant.ID || id == "" || grant.Issuer == "" ||
+			grant.IssuedAt.IsZero() ||
 			!grant.ExpiresAt.After(grant.IssuedAt) ||
 			validateOperationBinding(grant.Binding) != nil {
 			return &OperationError{Kind: operationCorruptSnapshot}
@@ -96,7 +102,7 @@ func validateOperationSnapshot(state OperationSnapshot) error {
 
 func validateOperationRecord(key string, record OperationRecord) error {
 	if validateOperationBinding(record.Binding) != nil || key != operationKey(record.Binding) ||
-		record.AttemptID == "" || record.LeaseUntil.IsZero() {
+		!utf8.ValidString(record.ResolutionProofID) || record.AttemptID == "" || record.LeaseUntil.IsZero() {
 		return &OperationError{Kind: operationCorruptSnapshot}
 	}
 	if err := validateOperationAttempts(record); err != nil {
@@ -124,7 +130,7 @@ func validateOperationRecord(key string, record OperationRecord) error {
 func validateOperationAttempts(record OperationRecord) error {
 	attempts := make(map[string]bool, len(record.Attempts))
 	for _, attempt := range record.Attempts {
-		if attempt == "" || attempts[attempt] {
+		if !utf8.ValidString(attempt) || attempt == "" || attempts[attempt] {
 			return &OperationError{Kind: operationCorruptSnapshot}
 		}
 		attempts[attempt] = true
@@ -156,10 +162,34 @@ func operationKey(binding OperationBinding) string {
 	return string(raw)
 }
 
+func validOperationText(fields ...string) bool {
+	for _, field := range fields {
+		if !utf8.ValidString(field) {
+			return false
+		}
+	}
+	return true
+}
+
 func validateOperationBinding(b OperationBinding) error {
+	if !validOperationText(
+		b.Namespace,
+		b.Scope,
+		b.Subject,
+		b.OperationID,
+		b.Tool,
+		b.ManifestFingerprint,
+		b.ViewFingerprint,
+		b.PolicyFingerprint,
+		b.CanonicalDigest,
+		b.CanonicalRules,
+		b.DownstreamKey,
+	) {
+		return &OperationError{Kind: operationInvalidBinding}
+	}
 	if b.Namespace == "" || b.Scope == "" || b.Subject == "" || b.OperationID == "" || b.Tool == "" ||
 		b.ManifestFingerprint == "" || b.PolicyFingerprint == "" || b.CanonicalDigest == "" || b.CanonicalRules == "" {
-		return &OperationError{Kind: "invalid_binding"}
+		return &OperationError{Kind: operationInvalidBinding}
 	}
 	return nil
 }
@@ -196,7 +226,8 @@ func (s *MemoryOperationStore) PutGrant(ctx context.Context, grant ApprovalGrant
 	if err := validateOperationBinding(grant.Binding); err != nil {
 		return err
 	}
-	if grant.ID == "" || grant.Issuer == "" || grant.IssuedAt.IsZero() || !grant.ExpiresAt.After(grant.IssuedAt) {
+	if !validOperationText(grant.ID, grant.Issuer) || grant.ID == "" || grant.Issuer == "" || grant.IssuedAt.IsZero() ||
+		!grant.ExpiresAt.After(grant.IssuedAt) {
 		return &OperationError{Kind: "invalid_grant"}
 	}
 	s.mu.Lock()
@@ -220,7 +251,9 @@ func (s *MemoryOperationStore) Claim(ctx context.Context, claim OperationClaim) 
 	if err := validateOperationBinding(claim.Binding); err != nil {
 		return ClaimResult{}, err
 	}
-	if claim.AttemptID == "" || claim.Now.IsZero() || !claim.LeaseUntil.After(claim.Now) ||
+	if !validOperationText(claim.AttemptID, claim.GrantID, claim.Issuer) || claim.AttemptID == "" ||
+		claim.Now.IsZero() ||
+		!claim.LeaseUntil.After(claim.Now) ||
 		(!claim.RequiresApproval && claim.GrantID != "") {
 		return ClaimResult{}, &OperationError{Kind: "invalid_claim"}
 	}
@@ -320,7 +353,7 @@ func (s *MemoryOperationStore) Resolve(ctx context.Context, resolution Operation
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	if resolution.ProofID == "" || resolution.Now.IsZero() {
+	if !utf8.ValidString(resolution.ProofID) || resolution.ProofID == "" || resolution.Now.IsZero() {
 		return &OperationError{Kind: "reconciliation_required"}
 	}
 	if resolution.State != OperationCompleted && resolution.State != OperationRejected &&
