@@ -40,8 +40,9 @@ history. Each report adds 171 bytes including its separator.
 
 Complete and individual hits use the first five names before fallback.
 Full is shown in lexical order for that column only. All full projections
-contained all targets. Misses count missing required actions per query
-before fallback across the actual projection. Each size also has two
+contained all targets. Misses count queries missing at least one required action
+from the actual projection before fallback. For example, tags at size 3
+missed three actions across two queries, so the table shows two misses. Each size also has two
 unanswerable queries. Both retrieval methods returned zero false positives
 on those rows. Full has no no-match decision. No measured request overflowed
 the byte or count limit. The separate pin test rejects both insufficient
