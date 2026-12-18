@@ -120,31 +120,46 @@ func countAsyncLayers(t Tool) int {
 
 // registryRuntimeState is shared by a root registry and all views derived from it.
 type registryRuntimeState struct {
-	mu       sync.Mutex
-	done     chan struct{}
-	running  sync.WaitGroup
-	closeMux sync.Once
+	mu      sync.Mutex
+	closed  bool
+	running int
+	drained chan struct{}
 }
 
 func newRegistryRuntimeState() *registryRuntimeState {
-	return &registryRuntimeState{
-		mu:       sync.Mutex{},
-		done:     make(chan struct{}),
-		running:  sync.WaitGroup{},
-		closeMux: sync.Once{},
-	}
+	return &registryRuntimeState{mu: sync.Mutex{}, closed: false, running: 0, drained: make(chan struct{})}
 }
 
-// tryStartExecution registers an in-flight execution unless the registry is shut down.
+// Admission, closing and the last completion share one lock. All shutdown
+// callers wait on the same channel, even after a previous caller timed out.
 func (s *registryRuntimeState) tryStartExecution() bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	select {
-	case <-s.done:
+	if s.closed {
 		return false
-	default:
-		s.running.Add(1)
-		return true
+	}
+	s.running++
+	return true
+}
+
+func (s *registryRuntimeState) finishExecution() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.running--
+	if s.closed && s.running == 0 {
+		close(s.drained)
+	}
+}
+
+func (s *registryRuntimeState) stopAdmission() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.closed {
+		return
+	}
+	s.closed = true
+	if s.running == 0 {
+		close(s.drained)
 	}
 }
 
@@ -364,17 +379,15 @@ func (r *Registry) executeWithSummary(
 	if !state.tryStartExecution() {
 		return summary, false, NewShutdownError()
 	}
+	defer state.finishExecution()
 	tool, ok := r.tools[call.ToolName]
 	if !ok {
-		state.running.Done()
 		if r.opts.view.ID != "" {
 			return summary, false, NewCapabilityDeniedError(call.ToolName, r.opts.view)
 		}
 		return summary, false, NewToolNotFoundError()
 	}
 
-	var releaseOnce sync.Once
-	release := func() { releaseOnce.Do(func() { state.running.Done() }) }
 	execEnv := call.Env
 	if execEnv == nil {
 		execEnv = NewRunEnv(nil)
@@ -384,18 +397,13 @@ func (r *Registry) executeWithSummary(
 	if r.opts.view.ID != "" {
 		call.CallContext = bindViewMetadata(call.CallContext, r.opts.view.ID)
 	}
-	execEnv = execEnv.cloneForExecute(call.Input.Attachments, newAsyncRuntime(r), call.CallContext)
+	execEnv = execEnv.cloneForExecute(call.Input.Attachments, state, call.CallContext)
 	// A scoped executor starts a new invocation, not another preparation layer
 	// of its caller. Parent checks and envelope decorators must not cross it.
 	execEnv.preparedChecks = nil
 	execEnv.preparedDispatch = false
 	execEnv.executionProfile = underlyingExecutionProfile(execEnv.executionProfile)
 	execEnv.view = cloneRegistryViewSnapshot(r.opts.view)
-	defer func() {
-		if execEnv.async == nil || !execEnv.async.backgroundStarted.Load() {
-			release()
-		}
-	}()
 
 	summary.CallID = call.Input.CallID
 	summary.ToolName = call.ToolName
@@ -664,7 +672,7 @@ func (r *Registry) runBatchStreamWorker(
 
 // ExecuteBatchStream uses the receiving registry, even when calls carry NewRunEnv(session).
 // Use RegistryView.ExecuteBatchStream to enforce a view or Session.Execute for attempt limits.
-// ExecuteBatchStream runs all calls in parallel and streams chunks via yield. Each chunk is
+// The batch runs all calls in parallel and streams chunks via yield. Each chunk is
 // tagged with CallID and ToolName. Non-suspend execution failures (including pre-tool dispatch
 // errors and tool/middleware failures) are sent as Chunk with IsError: true; the method returns
 // error only for critical failures (context canceled, stream aborted, suspend). After [Registry.Shutdown],
@@ -675,6 +683,11 @@ func (r *Registry) runBatchStreamWorker(
 func (r *Registry) ExecuteBatchStream(ctx context.Context, calls []ToolCall, yield func(Chunk) error) error {
 	if len(calls) == 0 {
 		return nil
+	}
+	// A batch invokes its after hooks outside executeWithSummary. Track that
+	// work too, while preserving per-call soft failures after shutdown.
+	if r != nil && r.state != nil && r.state.tryStartExecution() {
+		defer r.state.finishExecution()
 	}
 	batchCtx, cancel := context.WithCancel(ctx)
 	defer cancel()
@@ -732,7 +745,7 @@ func (r *Registry) ExecuteBatchStream(ctx context.Context, calls []ToolCall, yie
 // Shutdown blocks until all of them finish or ctx is cancelled.
 //
 // Registry views share runtime state with their parent. Calling Shutdown on any view closes the shared
-// lifecycle for the entire registry tree (idempotent via [sync.Once]). Only the application owner of the
+// lifecycle for the entire registry tree (idempotent). Only the application owner of the
 // root registry (for example App or Server on SIGTERM) should call Shutdown; do not call Shutdown on a
 // per-request view to "clean up" after an agent run.
 func (r *Registry) Shutdown(ctx context.Context) error {
@@ -740,14 +753,9 @@ func (r *Registry) Shutdown(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	state.closeMux.Do(func() { close(state.done) })
-	done := make(chan struct{})
-	go func() {
-		state.running.Wait()
-		close(done)
-	}()
+	state.stopAdmission()
 	select {
-	case <-done:
+	case <-state.drained:
 		return nil
 	case <-ctx.Done():
 		return ctx.Err()

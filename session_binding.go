@@ -1,6 +1,7 @@
 package toolsy
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -38,11 +39,56 @@ type SessionCheckpoint struct {
 	Snapshot SessionSnapshot `json:"snapshot"`
 }
 
+// Decode a closed storage object with exact keys. In particular, aliases and
+// duplicate lists must not overwrite a malformed list. Payloads stay opaque.
+func decodeSnapshotObject(data []byte, fields map[string]any) error {
+	if !json.Valid(data) {
+		return NewValidationError("invalid snapshot JSON")
+	}
+	dec := json.NewDecoder(bytes.NewReader(data))
+	if tok, err := dec.Token(); err != nil || tok != json.Delim('{') {
+		return NewValidationError("expected snapshot object")
+	}
+	for dec.More() {
+		token, err := dec.Token()
+		if err != nil {
+			return err
+		}
+		key, ok := token.(string)
+		if !ok || fields[key] == nil {
+			return NewValidationError("unknown or duplicate snapshot field")
+		}
+		if err = dec.Decode(fields[key]); err != nil {
+			return err
+		}
+		delete(fields, key)
+	}
+	_, err := dec.Token()
+	return err
+}
+
+// Keep the strict decoder local to persisted checkpoints and state snapshots.
+type storedBinding SessionBinding
+
+func (b *storedBinding) UnmarshalJSON(data []byte) error {
+	var next storedBinding
+	if err := decodeSnapshotObject(data, map[string]any{
+		"view": &next.View, "tool_names": &next.ToolNames, "manifest_digest": &next.ManifestDigest,
+		"policy_digest": &next.PolicyDigest, "state_schema_digest": &next.StateSchemaDigest,
+	}); err != nil {
+		return err
+	}
+	*b = next
+	return nil
+}
+
 // UnmarshalJSON checks both copies before exposing a checkpoint to the caller.
 func (c *SessionCheckpoint) UnmarshalJSON(data []byte) error {
-	type wire SessionCheckpoint
-	var next wire
-	if err := json.Unmarshal(data, &next); err != nil {
+	var next SessionCheckpoint
+	if err := decodeSnapshotObject(
+		data,
+		map[string]any{"binding": (*storedBinding)(&next.Binding), "snapshot": &next.Snapshot},
+	); err != nil {
 		return err
 	}
 	if next.Snapshot.version <= 0 {
@@ -51,7 +97,7 @@ func (c *SessionCheckpoint) UnmarshalJSON(data []byte) error {
 	if err := validateSessionBindingCompatible(next.Binding, next.Snapshot.binding); err != nil {
 		return err
 	}
-	*c = SessionCheckpoint(next)
+	*c = next
 	return nil
 }
 

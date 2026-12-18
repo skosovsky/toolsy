@@ -32,7 +32,10 @@ func refreshAfterRestore(
 	if remaining <= 0 {
 		return nil, nil, errors.New("host call budget exhausted")
 	}
-	current, err := reg.View(toolsy.RegistryViewSpec{ToolNames: names})
+	current, err := reg.View(toolsy.RegistryViewSpec{
+		ToolNames: names, Owner: saved.Binding.View.Owner, Reason: saved.Binding.View.Reason,
+		RequiredToolNames: saved.Binding.View.RequiredToolNames,
+	})
 	if err != nil {
 		return nil, nil, err
 	}

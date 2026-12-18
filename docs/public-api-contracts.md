@@ -121,3 +121,18 @@ in manifests, policy identity or state schema prevent restoration. Keep old
 null lists out of runtime restore. Use an offline migration during a write
 pause. A digest identifies content, it does not authenticate stored data.
 Read permissions and limits from a trusted current source before dispatch.
+
+View snapshots, checkpoints, their stored bindings and session snapshot
+envelopes use exact JSON keys. Unknown and duplicate envelope keys fail
+decoding. The state payload remains codec-owned. Use named fields such as
+`View toolsy.RegistryViewSnapshot` and `Checkpoint toolsy.SessionCheckpoint`
+inside host records. Anonymous embedding promotes their `UnmarshalJSON`
+methods to the host and can send the whole record to the nested decoder.
+Move host fields outside the stored object before upgrading.
+
+The ID covers the sorted, deduplicated visible names. Older snapshots with
+repeated selections can have different IDs despite identical visibility.
+Migrate references and both bindings together while writers are stopped.
+The root and every view share a single admission boundary and drain signal.
+A canceled Shutdown stops waiting, keeps admission closed and lets another
+caller wait for the same outstanding executions.

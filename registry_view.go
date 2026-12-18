@@ -10,9 +10,6 @@ import (
 	"hash"
 	"iter"
 	"slices"
-	"strings"
-
-	"github.com/skosovsky/toolsy/internal/jsonschemax"
 )
 
 // RegistryViewSpec describes a durable capability view over a root registry.
@@ -275,7 +272,7 @@ func (s RegistryViewSnapshot) validateIdentity() error {
 	if s.ManifestDigest == "" {
 		return newRegistryViewSnapshotMismatchError("missing manifest digest", "manifest_digest")
 	}
-	if s.ToolNames == nil {
+	if s.ToolNames == nil || slices.Contains(s.ToolNames, "") || slices.Contains(s.RequiredToolNames, "") {
 		return newRegistryViewSnapshotMismatchError("missing tool names", "tool_names")
 	}
 	id, err := registryViewSnapshotID(s)
@@ -288,44 +285,19 @@ func (s RegistryViewSnapshot) validateIdentity() error {
 	return nil
 }
 
-// Reject duplicate keys and case aliases before encoding/json can merge them.
-func checkViewNames(data []byte) error {
-	value, err := jsonschemax.Decode(data)
-	if err != nil {
-		return newRegistryViewSnapshotMismatchError("invalid view JSON", "view")
-	}
-	fields, _ := value.(map[string]any)
-	for key := range fields {
-		if key != "tool_names" && strings.EqualFold(key, "tool_names") {
-			return newRegistryViewSnapshotMismatchError("invalid tool names field", "tool_names")
-		}
-	}
-	names, ok := fields["tool_names"].([]any)
-	if !ok {
-		return newRegistryViewSnapshotMismatchError("missing tool names", "tool_names")
-	}
-	for _, name := range names {
-		if _, ok := name.(string); !ok {
-			return newRegistryViewSnapshotMismatchError("invalid tool name", "tool_names")
-		}
-	}
-	return nil
-}
-
 // UnmarshalJSON preserves the distinction between a root binding and an
 // identified view. Decode into fresh storage so omitted fields cannot inherit
 // an earlier list or ID from a reused destination.
 func (s *RegistryViewSnapshot) UnmarshalJSON(data []byte) error {
-	type wire RegistryViewSnapshot
-	var value wire
-	if err := json.Unmarshal(data, &value); err != nil {
+	var next RegistryViewSnapshot
+	if err := decodeSnapshotObject(data, map[string]any{
+		"id": &next.ID, "tool_names": &next.ToolNames, "required_tool_names": &next.RequiredToolNames,
+		"manifest_digest": &next.ManifestDigest, "policy_digest": &next.PolicyDigest,
+		"reason": &next.Reason, "owner": &next.Owner,
+	}); err != nil {
 		return err
 	}
-	next := RegistryViewSnapshot(value)
 	if !next.isRoot() {
-		if err := checkViewNames(data); err != nil {
-			return err
-		}
 		if err := next.validateIdentity(); err != nil {
 			return err
 		}

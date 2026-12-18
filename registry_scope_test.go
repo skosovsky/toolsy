@@ -6,8 +6,11 @@ import (
 	"errors"
 	"iter"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
+	"time"
 
 	"github.com/stretchr/testify/require"
 )
@@ -332,4 +335,146 @@ func TestViewRequiresCanonicalList(t *testing.T) {
 	}
 	var nilView *RegistryView
 	require.Error(t, nilView.ExecuteBatchStream(t.Context(), nil, nil))
+}
+
+func TestViewStorageEnvelope(t *testing.T) {
+	// Arrange.
+	reg, _ := payRegistry(t)
+	view, err := reg.View(RegistryViewSpec{ToolNames: reg.ToolNames()})
+	require.NoError(t, err)
+	s, err := view.NewSession()
+	require.NoError(t, err)
+	cp, err := s.ExportCheckpoint()
+	require.NoError(t, err)
+	type envelope struct {
+		Workspace  string               `json:"workspace"`
+		Checkpoint SessionCheckpoint    `json:"checkpoint"`
+		View       RegistryViewSnapshot `json:"view"`
+	}
+	original := envelope{"host", cp, view.Snapshot()}
+	// Act.
+	raw, err := json.Marshal(original)
+	require.NoError(t, err)
+	var restored envelope
+	require.NoError(t, json.Unmarshal(raw, &restored))
+	// Assert.
+	require.Equal(t, original.Workspace, restored.Workspace)
+	require.Equal(t, original.View, restored.View)
+	require.Equal(t, cp.Binding, restored.Checkpoint.Binding)
+	t.Run("embedded view", func(t *testing.T) {
+		type embedded struct {
+			RegistryViewSnapshot
+
+			Workspace string `json:"workspace"`
+		}
+		data, encodeErr := json.Marshal(embedded{original.View, original.Workspace})
+		require.NoError(t, encodeErr)
+		require.Error(t, json.Unmarshal(data, &embedded{}))
+	})
+	t.Run("embedded checkpoint", func(t *testing.T) {
+		type embedded struct {
+			SessionCheckpoint
+
+			Workspace string `json:"workspace"`
+		}
+		data, encodeErr := json.Marshal(embedded{cp, original.Workspace})
+		require.NoError(t, encodeErr)
+		require.Error(t, json.Unmarshal(data, &embedded{}))
+	})
+}
+
+func TestLargeViewStorage(t *testing.T) {
+	// Arrange.
+	reg, _ := payRegistry(t)
+	required := make([]string, 100000)
+	for i := range required {
+		required[i] = "pay"
+	}
+	v, err := reg.View(RegistryViewSpec{ToolNames: []string{"pay", "pay"}, RequiredToolNames: required})
+	require.NoError(t, err)
+	// Act.
+	raw, err := json.Marshal(v.Snapshot())
+	require.NoError(t, err)
+	var stored RegistryViewSnapshot
+	require.NoError(t, json.Unmarshal(raw, &stored))
+	restored, err := reg.RestoreView(stored, nil)
+	// Assert.
+	require.NoError(t, err)
+	require.Equal(t, v.Snapshot().ID, restored.Snapshot().ID)
+	require.Equal(t, []string{"pay"}, stored.ToolNames)
+}
+
+func TestViewFirstBatchConcurrentShutdown(t *testing.T) {
+	for range 256 {
+		// Arrange.
+		reg, err := NewRegistry()
+		require.NoError(t, err)
+		view, err := reg.View(RegistryViewSpec{})
+		require.NoError(t, err)
+		var wg sync.WaitGroup
+		begin := make(chan struct{})
+		var batchErr, shutdownErr error
+		var denied bool
+		// Act.
+		wg.Go(func() {
+			<-begin
+			batchErr = view.ExecuteBatchStream(
+				t.Context(),
+				[]ToolCall{payRequest("first")},
+				func(c Chunk) error { denied = c.IsError; return nil },
+			)
+		})
+		wg.Go(func() { <-begin; shutdownErr = reg.Shutdown(t.Context()) })
+		close(begin)
+		wg.Wait()
+		// Assert.
+		require.NoError(t, batchErr)
+		require.NoError(t, shutdownErr)
+		require.True(t, denied)
+		require.False(t, reg.state.tryStartExecution())
+	}
+}
+
+func TestViewShutdownWaitsForAfterHook(t *testing.T) {
+	for _, batch := range []bool{false, true} {
+		synctest.Test(t, func(t *testing.T) {
+			// Arrange.
+			entered, release := make(chan struct{}), make(chan struct{})
+			tool, err := NewTool(
+				"pay",
+				"Pay",
+				func(context.Context, *RunEnv, struct{}) (string, error) { return "paid", nil },
+			)
+			require.NoError(t, err)
+			reg := mustBuildRegistry(
+				t,
+				[]Tool{AsAsyncTool(tool)},
+				WithOnAfterExecute(
+					func(context.Context, ToolCall, ExecutionSummary, time.Duration) { close(entered); <-release },
+				),
+			)
+			view, err := reg.View(RegistryViewSpec{ToolNames: reg.ToolNames()})
+			require.NoError(t, err)
+			yield := func(Chunk) error { return nil }
+			finished := make(chan error, 1)
+			// Act.
+			go func() {
+				if batch {
+					finished <- view.ExecuteBatchStream(t.Context(), []ToolCall{payRequest("hook")}, yield)
+					return
+				}
+				finished <- view.Execute(t.Context(), payRequest("hook"), yield)
+			}()
+			<-entered
+			synctest.Wait()
+			ctx, cancel := context.WithTimeout(t.Context(), time.Second)
+			defer cancel()
+			waitErr := reg.Shutdown(ctx)
+			close(release)
+			// Assert.
+			require.NoError(t, <-finished)
+			require.ErrorIs(t, waitErr, context.DeadlineExceeded)
+			require.NoError(t, view.Shutdown(t.Context()))
+		})
+	}
 }

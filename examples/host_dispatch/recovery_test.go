@@ -27,10 +27,11 @@ func TestRefreshAfterRestore(t *testing.T) {
 	require.NoError(t, err)
 	reg, err := toolsy.NewRegistryBuilder().Add(pay, read).Build()
 	require.NoError(t, err)
-	old, err := reg.View(toolsy.RegistryViewSpec{ToolNames: reg.ToolNames()})
+	old, err := reg.View(toolsy.RegistryViewSpec{ToolNames: reg.ToolNames(), Owner: "host", Reason: "demo"})
 	require.NoError(t, err)
 	session, err := old.NewSession(toolsy.WithMaxCalls(50))
 	require.NoError(t, err)
+	require.NoError(t, toolsy.SetSessionState(session, "marker", "stored"))
 	saved, err := session.ExportCheckpoint()
 	require.NoError(t, err)
 	require.Contains(t, saved.Binding.View.ToolNames, "pay")
@@ -52,6 +53,11 @@ func TestRefreshAfterRestore(t *testing.T) {
 		// Assert.
 		require.ElementsMatch(t, names, catalog.Names())
 		require.ElementsMatch(t, names, current.Binding().ToolNames)
+		marker, ok := toolsy.GetSessionState[string](current, "marker")
+		require.Equal(t, len(names) == 2, ok)
+		if ok {
+			require.Equal(t, "stored", marker)
+		}
 		if len(names) < 2 {
 			require.False(t, catalog.Has("pay"))
 			require.Error(t, current.Execute(t.Context(), call("pay", "denied"), yield))

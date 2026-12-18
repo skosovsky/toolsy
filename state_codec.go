@@ -343,7 +343,10 @@ type sessionSnapshotWire struct {
 // NewSessionSnapshotFromJSON parses snapshot bytes from storage.
 func NewSessionSnapshotFromJSON(data []byte) (SessionSnapshot, error) {
 	var wire sessionSnapshotWire
-	if err := json.Unmarshal(data, &wire); err != nil {
+	if err := decodeSnapshotObject(
+		data,
+		map[string]any{"version": &wire.Version, "payload": &wire.Payload, "binding": (*storedBinding)(&wire.Binding)},
+	); err != nil {
 		return SessionSnapshot{}, NewSnapshotHydrationError(
 			"invalid session snapshot",
 			fmt.Errorf("toolsy: invalid session snapshot: %w", err),

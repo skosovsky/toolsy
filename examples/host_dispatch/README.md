@@ -43,5 +43,7 @@ restarts. Publish only the returned view's manifests and call the returned
 session sequentially. A valid old checkpoint can still include a revoked
 `pay`. Changed permissions start a fresh session without carrying state
 across scopes. An unchanged view resumes state under the new limit. This
-example has no custom policy, codecs or required tools. For a policy-bound
+example keeps the trusted checkpoint's owner, reason and required names.
+If a required tool is revoked, construction fails. The example uses no
+custom policy or codecs. For a policy-bound
 view the host must also supply the current policy and its stable ID.

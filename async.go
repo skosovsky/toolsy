@@ -6,7 +6,6 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
-	"sync/atomic"
 	"time"
 )
 
@@ -101,31 +100,18 @@ type asyncTool struct {
 	opts asyncOptions
 }
 
-type asyncRuntime struct {
-	registry          *Registry
-	backgroundStarted atomic.Bool
-}
-
-func newAsyncRuntime(registry *Registry) *asyncRuntime {
-	return &asyncRuntime{
-		registry:          registry,
-		backgroundStarted: atomic.Bool{},
-	}
-}
-
 const taskIDRandomBytes = 16
 
-// trackBackground marks the execution as having async follow-up work. The registry already called
-// running.Add(1) in executeWithSummary; that single count is released here when the background
-// goroutine finishes (sync paths release via defer in executeWithSummary instead).
-func (r *asyncRuntime) trackBackground() func() {
-	if r == nil || r.registry == nil {
+// The foreground call is already admitted, even if shutdown has started.
+// Keep its hooks and its background job independently visible to Shutdown.
+func (s *registryRuntimeState) trackBackground() func() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.running == 0 {
 		return nil
 	}
-	r.backgroundStarted.Store(true)
-	return func() {
-		r.registry.state.running.Done()
-	}
+	s.running++
+	return s.finishExecution
 }
 
 func (t *asyncTool) Execute(ctx context.Context, env *RunEnv, input ToolInput, yield func(Chunk) error) error {

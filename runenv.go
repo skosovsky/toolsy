@@ -39,7 +39,7 @@ type RunEnv struct {
 	attachments []Attachment
 	callContext CallContext
 	view        RegistryViewSnapshot
-	async       *asyncRuntime
+	async       *registryRuntimeState
 }
 
 // RunEnvOption configures [NewRunEnv].
@@ -81,7 +81,11 @@ func (e *RunEnv) Attachments() []Attachment {
 }
 
 // cloneForExecute returns a shallow copy sharing deps store and session pointer with per-call attachments.
-func (e *RunEnv) cloneForExecute(attachments []Attachment, async *asyncRuntime, callContext ...CallContext) *RunEnv {
+func (e *RunEnv) cloneForExecute(
+	attachments []Attachment,
+	async *registryRuntimeState,
+	callContext ...CallContext,
+) *RunEnv {
 	bound := CallContext{
 		Subject: nil,
 		Scope:   nil,
