@@ -314,7 +314,7 @@ func TestMakeScannerOffline(t *testing.T) {
 }
 
 func TestMakeBlocksMissingEvidence(t *testing.T) {
-	for _, mode := range []string{"same-name", "skip", "bench", "early-exit", "live && !race", "live && integration"} {
+	for _, mode := range []string{"same-name", "skip", "bench", "early-exit", "live && !race", "live && integration", "live && provider"} {
 		t.Run(mode, func(t *testing.T) {
 			// Arrange.
 			root := makeFixture(t)
@@ -325,7 +325,7 @@ func TestMakeBlocksMissingEvidence(t *testing.T) {
 			}
 			cmd := exec.CommandContext(t.Context(), "make", target)
 			switch mode {
-			case "live && !race", "live && integration":
+			case "live && !race", "live && integration", "live && provider":
 				write(t, filepath.Join(root, "main.go"), []byte("package fixture\n"))
 				write(
 					t,
@@ -353,15 +353,24 @@ func TestLiveRequired(t *testing.T) { t.Fatal("required") }
 			default:
 				for _, tag := range []string{"live", "!live"} {
 					code := "//go:build " + tag + "\n\npackage fixture\nimport \"testing\"\nfunc " + name + "(t *testing.T){t.Skip(\"no credentials\")}\n"
-					write(t, filepath.Join(root, tag+"_test.go"), []byte(code))
+					write(t, filepath.Join(root, strings.ReplaceAll(tag, "!", "not_")+"_test.go"), []byte(code))
 				}
 			}
 			cmd.Dir = root
 			// Act.
 			out, err := cmd.CombinedOutput()
 			// Assert.
-			if err == nil {
-				t.Fatalf("missing evidence accepted: %s", out)
+			reason := "unselected tagged suite"
+			switch mode {
+			case "early-exit":
+				reason = "test discovery mismatch"
+			case "skip":
+				reason = "skipped=1"
+			case "bench":
+				reason = "GOFLAGS changes discovery"
+			}
+			if err == nil || !strings.Contains(string(out), reason) {
+				t.Fatalf("missing evidence: %v %s", err, out)
 			}
 		})
 	}
@@ -385,5 +394,26 @@ func TestMakeRejectsPartialDiscovery(t *testing.T) {
 		if err == nil || !strings.Contains(string(out), "module discovery failed") {
 			t.Fatalf("%s accepted incomplete discovery: %v %s", target, err, out)
 		}
+	}
+}
+
+func TestMakeCountsDuplicateTestNames(t *testing.T) {
+	// Arrange: Go reports the same import path for the internal and external tests.
+	root := makeFixture(t)
+	write(
+		t,
+		filepath.Join(root, "main_test.go"),
+		[]byte("package fixture\nimport \"testing\"\nfunc TestTrial(t *testing.T) {}\n"),
+	)
+	write(
+		t,
+		filepath.Join(root, "external_test.go"),
+		[]byte("package fixture_test\nimport \"testing\"\nfunc TestTrial(t *testing.T) { t.Skip(\"external\") }\n"),
+	)
+	// Act.
+	out := command(t, root, nil, "make", "test")
+	// Assert.
+	if !strings.Contains(out, "executed=1 skipped=1") || !strings.Contains(out, "external") {
+		t.Fatal(out)
 	}
 }

@@ -1,6 +1,6 @@
 # Releasing toolsy
 
-Use Bash, Git, Python 3.10+, GNU Make, Go, golangci-lint and govulncheck v1.8.0.
+Use Bash, Git with `show-ref --exists`, Python 3.10+, GNU Make, Go, golangci-lint and govulncheck v1.8.0.
 Start on clean main. Preserve untracked work in the original repository and
 use a separate clone. Export GIT_ALLOW_PROTOCOL=https:file and append false
 values for commit.gpgSign, tag.gpgSign and push.gpgSign to the existing
@@ -44,7 +44,8 @@ The script prepares a private checkout and validates directory-derived
 module names, manifest file types, Git export contents and tag availability
 before activating a transaction. A Git export filter that removes or alters
 tracked files blocks the release. Only
-go.mod and go.sum may change. A private file proxy and fresh module cache
+go.mod and go.sum may change. The Go helper builds archives from staged trees and the final commit through
+`x/mod/zip.CreateFromVCS`. A private file proxy and fresh module cache
 serve internal archives with workspace and replacements disabled. Public
 dependencies retain checksum database verification. A consumer resolves
 the exact versions. The complete sequence above through bench runs on the

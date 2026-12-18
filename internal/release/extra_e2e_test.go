@@ -218,6 +218,13 @@ func TestE2EReleaseAbandonFailedGraph(t *testing.T) {
 		t.Fatal("failed consumer was published")
 	}
 	command(t, f.repo, nil, "git", "--git-dir="+f.remote, "update-ref", "refs/tags/retired/v0.0.1", "main")
+	t.Run("unknown remote tag", func(t *testing.T) {
+		rejectLookup(t, "awk", " r=refs/tags/")
+		output, failure := f.invoke(t, "abandon")
+		if failure == nil || !strings.Contains(output, "cannot verify remote refs") {
+			t.Fatalf("unproven absence: %v %s", failure, output)
+		}
+	})
 	if out, err = f.invoke(t, "abandon"); err != nil {
 		t.Fatal(out)
 	}
@@ -293,12 +300,16 @@ func TestE2EReleaseRejectsIncompleteInventory(t *testing.T) {
 }
 
 func TestE2EReleasePreflightFiles(t *testing.T) {
-	for _, mode := range []string{"symlink", "export-ignore"} {
+	for _, mode := range []string{"symlink", "export-ignore", "license"} {
 		t.Run(mode, func(t *testing.T) {
 			// Arrange.
 			f := newReleaseFixture(t)
-			if mode == "symlink" {
-				if err := os.Symlink("go.mod", filepath.Join(f.repo, "go.sum")); err != nil {
+			if mode == "symlink" || mode == "license" {
+				name := "go.sum"
+				if mode == "license" {
+					name = "LICENSE"
+				}
+				if err := os.Symlink("go.mod", filepath.Join(f.repo, name)); err != nil {
 					t.Fatal(err)
 				}
 			} else {

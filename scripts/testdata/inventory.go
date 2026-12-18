@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"go/ast"
 	"go/build"
+	"go/build/constraint"
 	"go/doc"
 	"go/parser"
 	"go/token"
@@ -91,16 +92,61 @@ func declarations(file string) []string {
 	return names
 }
 
-// A conjunction such as live && !race must not disappear from both lists.
-// Hold OS and architecture fixed and vary the verification profile tags.
-func requiresProfile(file, profile string) bool {
+// Keep platform constraints fixed. Include every project-defined tag in
+// the file, including provider-specific tags outside the standard profiles.
+func platformTags() map[string]bool {
+	data, err := exec.Command("go", "tool", "dist", "list").Output()
+	if err != nil {
+		panic(err)
+	}
+	fixed := map[string]bool{"unix": true, "cgo": true, "gc": true, "gccgo": true}
+	for _, pair := range strings.Fields(string(data)) {
+		system, arch, _ := strings.Cut(pair, "/")
+		fixed[system], fixed[arch] = true, true
+	}
+	return fixed
+}
+
+func requiresProfile(file, profile string, fixed map[string]bool) bool {
+	src, err := parser.ParseFile(token.NewFileSet(), file, nil, parser.PackageClauseOnly|parser.ParseComments)
+	if err != nil {
+		panic(err)
+	}
+	unique := map[string]bool{}
+	for _, group := range src.Comments {
+		for _, comment := range group.List {
+			if !constraint.IsGoBuild(comment.Text) && !constraint.IsPlusBuild(comment.Text) {
+				continue
+			}
+			expr, err := constraint.Parse(comment.Text)
+			if err != nil {
+				panic(err)
+			}
+			expr.Eval(func(tag string) bool {
+				if !fixed[tag] && !strings.HasPrefix(tag, "go1.") {
+					unique[tag] = true
+				}
+				return true
+			})
+		}
+	}
+	if !unique[profile] {
+		return false
+	}
+	delete(unique, profile)
+	var tags []string
+	for name := range unique {
+		tags = append(tags, name)
+	}
+	if len(tags) > 12 {
+		panic("too many independent build constraints to prove selection: " + file)
+	}
 	ctx := build.Default
 	dir, name := filepath.Split(file)
-	tags := []string{"race", "integration", "e2e", "live", "fuzz"}
 	for mask := 0; mask < 1<<len(tags); mask++ {
 		ctx.BuildTags = nil
 		for i, tag := range tags {
-			if mask&(1<<i) != 0 && tag != profile {
+			if mask&(1<<i) != 0 {
 				ctx.BuildTags = append(ctx.BuildTags, tag)
 			}
 		}
@@ -128,6 +174,7 @@ func checkHidden(active map[string]string, tag string) {
 	if err != nil {
 		panic(err)
 	}
+	fixed := platformTags()
 	err = filepath.WalkDir(root, func(file string, d fs.DirEntry, err error) error {
 		if err != nil {
 			return err
@@ -150,7 +197,7 @@ func checkHidden(active map[string]string, tag string) {
 		if _, ok := active[file]; ok || !strings.HasSuffix(name, "_test.go") {
 			return nil
 		}
-		if requiresProfile(file, tag) {
+		if requiresProfile(file, tag, fixed) {
 			if names := declarations(file); len(names) > 0 {
 				return fmt.Errorf("unselected tagged suite in %s: %v", file, names)
 			}

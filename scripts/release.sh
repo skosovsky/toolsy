@@ -59,9 +59,12 @@ main_source() {
 destination() {
   local url push
   url=$(git config --get-all remote.origin.url) || return 1
-  push=$(git config --get-all remote.origin.pushurl || true)
+  push=$(git config --get-all remote.origin.pushurl) || [[ $? == 1 ]] || return 1
   [[ -n "$url" && "$url" != *$'\n'* && ( -z "$push" || "$push" == "$url" ) ]] || return 1
-  [[ $(git remote get-url --all origin) == "$url" && $(git remote get-url --all --push origin) == "$url" ]] || return 1
+  local effective effective_push
+  effective=$(git remote get-url --all origin) || return 1
+  effective_push=$(git remote get-url --all --push origin) || return 1
+  [[ "$effective" == "$url" && "$effective_push" == "$url" ]] || return 1
   case "$url" in
     git@github.com:skosovsky/toolsy.git|ssh://git@github.com/skosovsky/toolsy.git|https://github.com/skosovsky/toolsy.git)
       url=https://github.com/skosovsky/toolsy.git;;
@@ -76,7 +79,7 @@ check_url() {
   resolved=$(git -C "$dir" ls-remote --get-url -- "$url") || fail 'cannot resolve URL'
   [[ "$resolved" == "$url" ]] || fail 'URL rewrite blocked'
   # Explicitly read push rules as NUL-delimited records (keys may contain spaces).
-  python3 - "$dir" "$url" <<'CHECK'
+  python3 - "$dir" "$url" <<'CHECK' || fail 'cannot verify push URL rewrite'
 import os, subprocess, sys
 cmd = ["git", "-c", "commit.gpgSign=false", "-c", "tag.gpgSign=false", "-c", "push.gpgSign=false",
        "-C", sys.argv[1], "config", "-z", "--get-regexp", r"^url\..*\.pushinsteadof$"]
@@ -104,7 +107,7 @@ remote_main() {
   local rows
   check_destination
   rows=$(git ls-remote --refs -- "$remote" refs/heads/main) || return 1
-  remote_oid=$(printf '%s\n' "$rows" | awk '$2=="refs/heads/main" {print $1}')
+  remote_oid=$(printf '%s\n' "$rows" | awk '$2=="refs/heads/main" {print $1}') || return 1
   [[ "$remote_oid" =~ ^[0-9a-f]{40}$ ]] || return 1
   git -C "$checkout" fetch --quiet --no-tags -- "$remote" "$remote_oid" || return 1
 }
@@ -146,7 +149,7 @@ observe() {
   while IFS=' ' read -r ref oid; do
     [[ -n "$ref" ]] || continue
     total=$((total+1))
-    found=$(printf '%s\n' "$rows" | awk -v r="$ref" '$2==r {print $1}')
+    found=$(printf '%s\n' "$rows" | awk -v r="$ref" '$2==r {print $1}') || { put status unknown; return 1; }
     if [[ -n "$found" && "$found" != "$oid" ]]; then put status collision; return 1; fi
     [[ -z "$found" ]] || count=$((count+1))
   done < "$active/refs"
@@ -196,6 +199,22 @@ validate() {
     [[ $(git -C "$checkout" rev-parse "$ref") == "$candidate" ]] || fail 'candidate tag changed'
   done < "$active/refs"
 }
+local_tag() {
+  local dir=$1 ref=$2 code
+  if git -C "$dir" show-ref --exists "$ref" 2>/dev/null; then
+    git -C "$dir" show-ref --verify --hash "$ref" || fail 'cannot resolve existing tag'
+  else
+    code=$?
+    [[ $code == 2 ]] || fail 'cannot establish local tag absence'
+  fi
+}
+require_available() {
+  local ref=$1 existing found
+  existing=$(local_tag "$repo" "$ref")
+  [[ -z "$existing" ]] || fail "local tag collision: $ref"
+  found=$(printf '%s\n' "$rows" | awk -v r="$ref" '$2==r') || fail 'cannot verify remote refs'
+  [[ -z "$found" ]] || fail "remote tag collision: $ref"
+}
 seal() {
   local module ref oid existing
   local planned
@@ -203,7 +222,7 @@ seal() {
   while IFS= read -r module; do
     ref="refs/tags/$version"; [[ "$module" == . ]] || ref="refs/tags/$module/$version"
     oid=$(get candidate)
-    existing=$(git -C "$checkout" show-ref --verify --hash "$ref" 2>/dev/null || true)
+    existing=$(local_tag "$checkout" "$ref")
     [[ -z "$existing" || "$existing" == "$oid" ]] || fail "isolated tag collision: $ref"
     [[ -n "$existing" ]] || git -C "$checkout" update-ref "$ref" "$oid" "$(printf '%040d' 0)"
   done < "$active/modules"
@@ -247,8 +266,7 @@ fresh() {
   next_version
   [[ "$next" == "$version" ]] || fail 'remote version changed'
   while read -r ref oid; do
-    [[ -z $(git show-ref --verify "$ref" 2>/dev/null || true) ]] || fail 'local tag collision'
-    [[ -z $(printf '%s\n' "$rows" | awk -v r="$ref" '$2==r') ]] || fail 'remote tag collision'
+    require_available "$ref"
   done < "$active/refs"
 }
 receipt() {
@@ -291,7 +309,8 @@ case "$operation" in
   rows=$(git ls-remote --refs -- "$remote" 'refs/tags/*')
   while IFS= read -r module; do
     ref="refs/tags/$version"; [[ "$module" == . ]] || ref="refs/tags/$module/$version"
-    [[ -z $(printf '%s\n' "$rows" | awk -v r="$ref" '$2==r') ]] || fail 'tag exists'
+    found=$(printf '%s\n' "$rows" | awk -v r="$ref" '$2==r') || fail 'cannot verify remote refs'
+    [[ -z "$found" ]] || fail 'tag exists'
   done < "$active/modules"
   mkdir -p "$base/history"
   archive=$(mktemp -d "$base/history/abandoned.XXXXXXXX")
@@ -344,8 +363,7 @@ case "$operation" in
       [[ "$module" == . || "$path" == "$(head -n 1 "$active/module-paths")/$module" ]] || fail "unexpected module path: $path"
       printf '%s\n' "$path" >> "$active/module-paths"
       ref="refs/tags/$version"; [[ "$module" == . ]] || ref="refs/tags/$module/$version"
-      [[ -z $(git show-ref --verify "$ref" 2>/dev/null || true) ]] || fail "local tag collision: $ref"
-      [[ -z $(printf '%s\n' "$rows" | awk -v r="$ref" '$2==r') ]] || fail "remote tag collision: $ref"
+      require_available "$ref"
     done < "$active/modules"
     source_inventory
     (cd "$checkout" && python3 "$repo/scripts/graph.py" "$active" "$version" preflight)

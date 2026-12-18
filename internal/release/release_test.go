@@ -28,7 +28,15 @@ func newReleaseFixture(t *testing.T) releaseFixture {
 	write(t, filepath.Join(repo, "scripts/release.sh"), read(t, filepath.Join(repoRoot(t), "scripts/release.sh")))
 	write(t, filepath.Join(repo, "scripts/graph.py"), read(t, filepath.Join(repoRoot(t), "scripts/graph.py")))
 	write(t, filepath.Join(repo, "docs/releases/v0.9.0/NOTICE.md"), []byte("v0.9.0"))
-	write(t, filepath.Join(repo, "go.mod"), []byte("module example.invalid/fixture\n\ngo 1.27.1\n"))
+	helper := "scripts/testdata/archive.go"
+	write(t, filepath.Join(repo, helper), read(t, filepath.Join(repoRoot(t), helper)))
+	version := command(t, repoRoot(t), nil, "go", "list", "-m", "-f", "{{.Version}}", "golang.org/x/mod")
+	write(
+		t,
+		filepath.Join(repo, "go.mod"),
+		[]byte("module example.invalid/fixture\n\ngo 1.27.1\n\nrequire golang.org/x/mod "+version+"\n"),
+	)
+	write(t, filepath.Join(repo, "go.sum"), read(t, filepath.Join(repoRoot(t), "go.sum")))
 	write(t, filepath.Join(repo, "fixture.go"), []byte("package fixture\n"))
 	write(
 		t,
@@ -559,5 +567,39 @@ esac
 	if err == nil || !strings.Contains(out, "cannot inspect candidate") ||
 		command(t, f.repo, nil, "git", "ls-remote", "--refs", f.remote) != f.initialRefs {
 		t.Fatalf("unreadable status: %v %s", err, out)
+	}
+}
+
+func rejectLookup(t *testing.T, tool, pattern string) {
+	t.Helper()
+	executable, err := exec.LookPath(tool)
+	if err != nil {
+		t.Fatal(err)
+	}
+	bin := t.TempDir()
+	shim := filepath.Join(bin, tool)
+	write(t, shim, []byte(`#!/bin/bash
+case " $* " in
+*'`+pattern+`'*) exit 74 ;;
+*) exec "$LOOKUP_PROGRAM" "$@" ;;
+esac
+`))
+	if err = os.Chmod(shim, 0700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("LOOKUP_PROGRAM", executable)
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+}
+
+func TestE2EReleaseUnknownTag(t *testing.T) {
+	// Arrange.
+	f := newReleaseFixture(t)
+	rejectLookup(t, "git", " show-ref --exists ")
+	// Act.
+	out, err := f.invoke(t, "patch")
+	// Assert.
+	if err == nil || !strings.Contains(out, "cannot establish local tag absence") ||
+		command(t, f.repo, nil, "git", "ls-remote", "--refs", f.remote) != f.initialRefs {
+		t.Fatalf("unreadable tag: %v %s", err, out)
 	}
 }

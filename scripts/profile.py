@@ -1,4 +1,5 @@
 """Discover and verify Go test selection without discarding the tool exit status."""
+from collections import Counter
 import json
 import os
 from pathlib import Path
@@ -13,7 +14,7 @@ def discover(tags):
     if result.returncode:
         sys.stderr.write(result.stdout + result.stderr)
         sys.exit(result.returncode)
-    tests = set()
+    tests = Counter()
     names = []
     for line in result.stdout.splitlines():
         if re.fullmatch(r"(?:Test|Example|Benchmark|Fuzz)\w*", line):
@@ -40,23 +41,23 @@ def run(profile):
     tests = discover(tags + flags)
     patterns = {"bench": "Benchmark", "fuzz": "Fuzz"}
     pattern = prefix or patterns.get(profile, ("Test", "Example", "Fuzz"))
-    selected = {key for key in tests if key[1].startswith(pattern)}
-    for package, name in sorted(tests):
+    selected = Counter({key: count for key, count in tests.items() if key[1].startswith(pattern)})
+    for package, name in sorted(tests.elements()):
         print(profile, package, name, "selected" if (package, name) in selected else "excluded")
     helper = Path(__file__).parent / "testdata" / "inventory.go"
     declarations = subprocess.check_output(["go", "run", str(helper), profile if tags else "",
                                            "race" if flags else "normal"], text=True)
-    declared = set()
+    declared = Counter()
     added = set()
     for line in declarations.splitlines():
         package, name, common = line.split()
-        declared.add((package, name))
+        declared[package, name] += 1
         if common == "false":
             added.add((package, name))
     if declared != tests:
         sys.exit(f"test discovery mismatch: missing={sorted(declared-tests)} extra={sorted(tests-declared)}")
-    if added - selected:
-        sys.exit(f"unselected tagged suite: {sorted(added-selected)}")
+    if added - selected.keys():
+        sys.exit(f"unselected tagged suite: {sorted(added-selected.keys())}")
     coverage = os.getenv("COVER_PROFILE", "coverage.out")
     args = {"cover": ["-coverprofile=" + coverage], "bench": ["-run=^$", "-bench=.", "-benchmem"]}
     if prefix:
@@ -65,8 +66,8 @@ def run(profile):
     if profile == "fuzz":
         commands = [[*tags, "-run=^$", "-fuzz=^" + name + "$", "-fuzztime=30s", "-timeout=90s", package]
                     for package, name in sorted(selected)]
-    seen = set()
-    skipped = set()
+    seen = Counter()
+    skipped = Counter()
     status = 0
     for command in commands:
         with subprocess.Popen(["go", "test", "-json", "-count=1", *command],
@@ -77,19 +78,18 @@ def run(profile):
                 if "Test" not in event:
                     continue
                 key = event["Package"], event["Test"]
-                if event["Action"] in ("pass", "fail", "skip"):
-                    seen.add(key)
-                if profile == "bench" and event["Action"] == "run":
-                    seen.add(key)
+                terminal = ("run",) if profile == "bench" else ("pass", "fail", "skip")
+                if event["Action"] in terminal:
+                    seen[key] += 1
                 if event["Action"] == "skip":
-                    skipped.add(key)
+                    skipped[key] += 1
             status = proc.wait()
         print(profile, command, "exit", status)
         if status:
             break
     result = status or int(bool(selected - seen or ((tags or profile == "bench") and skipped)))
-    print(f"{profile} exit={result} executed={len((selected & seen) - skipped)} "
-          f"skipped={len(skipped)} excluded={len(tests - selected)} missing={sorted(selected - seen)}")
+    print(f"{profile} exit={result} executed={((selected & seen) - skipped).total()} "
+          f"skipped={skipped.total()} excluded={(tests - selected).total()} missing={sorted((selected - seen).elements())}")
     if result:
         sys.exit(result)
     if profile == "cover":

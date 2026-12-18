@@ -7,7 +7,7 @@ from pathlib import Path
 import subprocess
 import sys
 import tempfile
-from zipfile import ZipFile, ZIP_DEFLATED
+from zipfile import ZipFile
 
 
 def go(directory, *args):
@@ -18,7 +18,10 @@ def go(directory, *args):
     return result.stdout
 
 
-def archive(base, path, version, proxy):
+GIT = ["git", "-c", "commit.gpgSign=false", "-c", "tag.gpgSign=false", "-c", "push.gpgSign=false"]
+
+
+def archive(base, path, version, proxy, writer, revision):
     escaped = "".join("!" + c.lower() if c.isupper() else c for c in path)
     dest = proxy / escaped / "@v"
     dest.mkdir(parents=True)
@@ -26,24 +29,13 @@ def archive(base, path, version, proxy):
     (dest / (version + ".info")).write_text(json.dumps(
         {"Version": version, "Time": "2026-01-01T00:00:00Z"}))
     (dest / (version + ".mod")).write_bytes((base / "go.mod").read_bytes())
-    prefix = path + "@" + version + "/"
-    with ZipFile(dest / (version + ".zip"), "w", ZIP_DEFLATED) as out:
-        for directory, subdirs, files in os.walk(base):
-            root = Path(directory)
-            subdirs[:] = [d for d in subdirs if d not in (".git", "vendor", ".hg", ".svn", ".bzr")
-                          and not (root / d / "go.mod").exists()]
-            for name in files:
-                file = root / name
-                if file.is_file() and not file.is_symlink() and name != ".hg_archival.txt":
-                    out.write(file, prefix + file.relative_to(base).as_posix())
-        if not (base / "LICENSE").exists() and Path("LICENSE").is_file():
-            out.write("LICENSE", prefix + "LICENSE")
+    with (dest / (version + ".zip")).open("wb") as out:
+        subprocess.run([writer, path, version, revision, base], stdout=out, check=True)
 
 
 def verify_export(revision):
     """Guard the worktree-based proxy against Git export filters and substitutions."""
-    git = ["git", "-c", "commit.gpgSign=false", "-c", "tag.gpgSign=false", "-c", "push.gpgSign=false",
-           "-c", "core.autocrlf=input", "-c", "core.eol=lf"]
+    git = [*GIT, "-c", "core.autocrlf=input", "-c", "core.eol=lf"]
     tracked = subprocess.check_output([*git, "ls-tree", "-r", "-z", "--name-only", revision])
     files = {os.fsdecode(name) for name in tracked.split(b"\0") if name}
     data = subprocess.check_output([*git, "archive", "--format=zip", revision])
@@ -53,7 +45,11 @@ def verify_export(revision):
             sys.exit("Git export changes the tracked file set")
         for name in files:
             path = Path(name)
-            if not path.is_symlink() and exported.read(name) != path.read_bytes():
+            if path.is_symlink():
+                if path.name in ("LICENSE", "go.mod", "go.sum"):
+                    sys.exit(f"invalid module file: {name}")
+                continue
+            if exported.read(name) != path.read_bytes():
                 sys.exit(f"Git export changes {name}")
 
 
@@ -63,6 +59,9 @@ def check(state, version, mode, temp):
         verify_export(revision)
         if mode == "preflight":
             return
+    writer = temp / "archive"
+    tools = Path(__file__).resolve().parent
+    go(tools.parent, "build", "-mod=readonly", "-o", str(writer), "./scripts/testdata/archive.go")
     proxy = temp / "proxy"
     dirs = [Path(d) for d in (state / "modules").read_text().splitlines()]
     paths = (state / "module-paths").read_text().splitlines()
@@ -99,7 +98,13 @@ def check(state, version, mode, temp):
         base = modules[path]
         if mode == "prepare" and graph[path]:
             go(base, "mod", "download", *sorted(graph[path]))
-        archive(base, path, version, proxy)
+        if mode == "prepare":
+            # Include final dependency sums before any dependent downloads this module.
+            for name in ("go.mod", "go.sum"):
+                if (base / name).is_file():
+                    subprocess.run([*GIT, "add", "--", base / name], check=True)
+            revision = subprocess.check_output([*GIT, "write-tree"], text=True).strip()
+        archive(base, path, version, proxy, writer, revision)
     if mode == "prepare":
         return
     consumer = temp / "consumer"
