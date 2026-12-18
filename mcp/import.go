@@ -590,7 +590,7 @@ func (i *Importer) ResourceTool() (toolsy.Tool, error) {
 			if staleErr := i.check(generation); staleErr != nil {
 				return staleErr
 			}
-			result, readErr := i.session.ReadResource(singleAttempt(ctx, resourceReadMethod), request)
+			result, readErr := i.session.ReadResource(i.singleAttempt(ctx, resourceReadMethod, generation), request)
 			if readErr != nil {
 				return &BridgeError{Kind: "resource", Cause: readErr}
 			}

@@ -148,7 +148,7 @@ func (i *Importer) callAdmitted(
 			terminal <- callResult{result: nil, err: staleErr}
 			return
 		}
-		result, err := i.session.CallTool(singleAttempt(ctx, toolCallMethod), params)
+		result, err := i.session.CallTool(i.singleAttempt(ctx, toolCallMethod, generation), params)
 		// Install middleware retires before returning to this producer. Also
 		// retire here defensively if a host middleware short-circuited the SDK.
 		i.retire(token)

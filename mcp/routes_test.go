@@ -57,12 +57,19 @@ func searchServer(label string, calls *atomic.Int32) *sdk.Server {
 
 const routeArgs = `{"n":1}`
 
-func routedPair(t *testing.T, server *sdk.Server, identity string, config ImportConfig) *Importer {
+func routedPair(
+	t *testing.T,
+	server *sdk.Server,
+	identity string,
+	config ImportConfig,
+	middleware ...sdk.Middleware,
+) *Importer {
 	t.Helper()
 	hooks, opts, err := ComposeClient(nil, config)
 	require.NoError(t, err)
 	client := sdk.NewClient(&sdk.Implementation{Name: "host", Version: "1"}, opts)
 	require.NoError(t, hooks.Install(client))
+	client.AddSendingMiddleware(middleware...)
 	a, b := sdk.NewInMemoryTransports()
 	ss, err := server.Connect(t.Context(), b, nil)
 	require.NoError(t, err)
@@ -409,4 +416,73 @@ func TestRouteDigestDimensions(t *testing.T) {
 
 	require.Equal(t, current, hash(source, 1, descriptors, routes))
 	require.NotContains(t, changed, current)
+}
+
+func TestRouteRevokedBeforeSend(t *testing.T) {
+	for _, method := range []string{toolCallMethod, resourceReadMethod} {
+		t.Run(method, func(t *testing.T) { checkWaitingRoute(t, method) })
+	}
+}
+
+func checkWaitingRoute(t *testing.T, method string) {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	entered, release := make(chan struct{}), make(chan struct{})
+	unblock := sync.OnceFunc(func() { close(release) })
+	defer unblock()
+	var calls, delivered atomic.Int32
+	server := searchServer("east", &calls)
+	server.AddResource(
+		&sdk.Resource{Name: "one", URI: auditResource},
+		func(context.Context, *sdk.ReadResourceRequest) (*sdk.ReadResourceResult, error) {
+			calls.Add(1)
+			return &sdk.ReadResourceResult{Contents: []*sdk.ResourceContents{{URI: auditResource, Text: "ok"}}}, nil
+		},
+	)
+	wait := func(next sdk.MethodHandler) sdk.MethodHandler {
+		return func(ctx context.Context, m string, req sdk.Request) (sdk.Result, error) {
+			if m == method {
+				close(entered)
+				select {
+				case <-ctx.Done():
+					return nil, ctx.Err()
+				case <-release:
+				}
+			}
+			return next(ctx, m, req)
+		}
+	}
+	imp := routedPair(t, server, "east", routeConfig("find"), wait)
+	snap, err := imp.Discover(ctx)
+	require.NoError(t, err)
+	tool, args := snap.Tools[0], routeArgs
+	if method == resourceReadMethod {
+		tool, err = imp.ResourceTool()
+		require.NoError(t, err)
+		args = resourceArgs
+	}
+	done := make(chan error, 1)
+	go func() {
+		done <- tool.Execute(ctx, nil, toolsy.ToolInput{ArgsJSON: []byte(args)}, func(toolsy.Chunk) error { delivered.Add(1); return nil })
+	}()
+	select {
+	case <-entered:
+	case <-ctx.Done():
+		t.Fatal(ctx.Err())
+	}
+
+	_, err = imp.Discover(ctx)
+	require.NoError(t, err)
+	require.Zero(t, calls.Load())
+	unblock()
+
+	select {
+	case e := <-done:
+		require.ErrorIs(t, e, ErrStale)
+	case <-ctx.Done():
+		t.Fatal(ctx.Err())
+	}
+	require.Zero(t, delivered.Load())
+	require.Zero(t, calls.Load())
 }

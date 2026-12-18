@@ -608,7 +608,7 @@ func TestAuditConcurrentCatalogRetry(t *testing.T) {
 	// A concurrent list may have filled the SDK TTL cache after invalidation.
 	// In that case the SDK can request another send without any tools/list
 	// through the middleware. Model exactly those two entries.
-	ctx := singleAttempt(t.Context(), toolCallMethod)
+	ctx := new(Importer).singleAttempt(t.Context(), toolCallMethod, 0)
 	wire := &jsonrpc.Error{
 		Code:    sdk.CodeHeaderMismatch,
 		Message: "private-failure",

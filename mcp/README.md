@@ -10,7 +10,8 @@ This is a breaking migration; it does not promise lossless wire preservation.
 
 1. Call `ComposeClient(hostOptions, ImportConfig)` before creating the SDK client.
 2. Create `sdk.NewClient` with the returned options and call `hooks.Install(client)`
-   before `Connect`. The host creates its SDK transport and owns the connection.
+   before registering host sending middleware and before `Connect`. The host
+   creates its SDK transport and owns the connection.
 3. Bind the connected SDK session with a host-owned authenticated authority identity.
 4. Call `importer.Discover(ctx)` and register `snapshot.Tools` in the ordinary core
    registry/view/session. Call `importer.ResourceTool()` for a resource-reading tool.
@@ -83,6 +84,15 @@ revision. Check current authorization independently on every request,
 including replay. Discover can read the SDK TTL cache. Neither freshness
 nor a binding proves current permission. On invalidation rebuild selection
 and reconcile any in-flight effects without automatically resending them.
+
+Install hooks first. Add host sending middleware afterwards so it wraps the
+adapter check. Preserve the context and request and call next at most once.
+Immediately before admitting tools/call or resources/read to the SDK, the
+adapter checks the bound generation again. A revoked request still waiting
+in outer middleware returns ErrStale without a send. Previously installed
+inner middleware and the transport run beyond this boundary. Revocation
+cannot recall an admitted request. A stale result is withheld even if the
+remote handler ran.
 
 Adapter defaults: 128 pages, 10000 tools, 8 MiB serialized SDK descriptors,
 32 concurrent calls, 64 progress events per call, 64 invalidation events.

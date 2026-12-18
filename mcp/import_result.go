@@ -16,14 +16,18 @@ type attemptKey struct{}
 // The SDK may refresh the descriptor and retry on a header mismatch. The
 // importer cannot authorize a new send against a different descriptor.
 type importAttempt struct {
-	method  string
-	sent    atomic.Bool
-	failure atomic.Pointer[BridgeError]
+	importer   *Importer
+	generation uint64
+	method     string
+	sent       atomic.Bool
+	failure    atomic.Pointer[BridgeError]
 }
 
-func singleAttempt(ctx context.Context, method string) context.Context {
+func (i *Importer) singleAttempt(ctx context.Context, method string, generation uint64) context.Context {
 	var a importAttempt
 	a.method = method
+	a.importer = i
+	a.generation = generation
 	return context.WithValue(ctx, attemptKey{}, &a)
 }
 
@@ -49,6 +53,11 @@ func sendOnce(ctx context.Context, method string, req sdk.Request, next sdk.Meth
 			return nil, failure
 		}
 		return nil, &BridgeError{Kind: "repeated SDK send", Cause: ErrUnsupported}
+	}
+	// Host sending middleware can suspend a call after proxy admission.
+	// Recheck at the last adapter boundary before handing off to the SDK.
+	if err := a.importer.check(a.generation); err != nil {
+		return nil, err
 	}
 	result, err := next(ctx, method, req)
 	if err != nil {
