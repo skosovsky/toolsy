@@ -1,15 +1,13 @@
 package toolsygen
 
 import (
-	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"math/big"
 	"strings"
 
-	"gopkg.in/yaml.v3"
+	"go.yaml.in/yaml/v4"
 
 	"github.com/skosovsky/toolsy/internal/jsonschemax"
 )
@@ -18,13 +16,8 @@ import (
 // before converting it. YAML aliases and non-JSON tags are outside the subset.
 func decodeYAMLManifest(data []byte) (any, error) {
 	var node yaml.Node
-	decoder := yaml.NewDecoder(bytes.NewReader(data))
-	if err := decoder.Decode(&node); err != nil {
+	if err := yaml.Load(data, &node); err != nil {
 		return nil, err
-	}
-	var extra yaml.Node
-	if err := decoder.Decode(&extra); !errors.Is(err, io.EOF) {
-		return nil, errors.New("manifest YAML must contain exactly one document")
 	}
 	nodes := 0
 	return yamlJSONValue(&node, 0, &nodes)
@@ -36,6 +29,8 @@ func yamlJSONValue(node *yaml.Node, depth int, nodes *int) (any, error) {
 		return nil, errors.New("manifest YAML exceeds depth/node limits")
 	}
 	switch node.Kind {
+	case yaml.StreamNode:
+		return nil, errors.New("manifest YAML must contain exactly one document")
 	case yaml.DocumentNode:
 		if len(node.Content) != 1 {
 			return nil, errors.New("manifest YAML must contain one document")

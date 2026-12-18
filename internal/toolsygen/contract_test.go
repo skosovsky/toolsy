@@ -124,6 +124,8 @@ func TestYAMLManifestPrecisionAndBounds(t *testing.T) {
 		{"large integer", "minimum: 999999999999999999999999999999999", true},
 		{"hex integer", "minimum: 0xff", true},
 		{"decimal", "minimum: .125", true},
+		{"multiple documents", "x: 1\n---\nx: 2", false},
+		{"empty stream", "", false},
 		{"alias", "minimum: &value 1\nmaximum: *value", false},
 		{"infinity", "minimum: .inf", false},
 		{"duplicate", "minimum: 1\nminimum: 2", false},

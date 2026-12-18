@@ -278,7 +278,7 @@ func TestMakeBreakEntry(t *testing.T) {
 	root := makeFixture(t)
 	source := strings.Repeat("a", 40)
 	// Act.
-	out := command(t, root, nil, "make", "-n", "release", "RELEASE_SOURCE="+source)
+	out := command(t, root, nil, "make", "--no-print-directory", "-n", "release", "RELEASE_SOURCE="+source)
 	// Assert.
 	if out != "./scripts/release.sh break '"+source+"'" {
 		t.Fatal(out)

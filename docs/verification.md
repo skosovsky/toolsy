@@ -56,6 +56,21 @@ golangci-lint 2.14.0. The target uses Go 1.27.5, golangci-lint 2.16.0
 and govulncheck 1.11.0. Record the scanner database timestamp on every run.
 CI uses actions/checkout v7.0.1 and actions/setup-go v7.1.0.
 Check the linter configuration with `golangci-lint config verify`.
+The 2.16 configuration calls the exhaustive map check `mapliteral`.
+Keep it enabled alongside switch checks. Use the repository version of
+`cmd/toolsy-gen` so generated files match the library being tested.
+
+The local verification toolchain used Git 2.56.1, GNU Make 4.4.1,
+Bash 5.3.20, Python 3.15.3 and Docker CLI 29.10.2 with a local
+29.9.2 daemon. These versions describe the test environment. The
+Docker daemon is managed by the host. Sandbox interpreter images
+are part of the adapter contract and versioned separately.
+
+Keep the baseline immutable. On v0.20.9 missing internal module
+checksums prevent some readonly checks. Record those failures first.
+In a separate copy run `go mod download` for the versioned Toolsy
+requirements of each module, confirm only go.sum files changed and
+repeat the checks. Keep the two sets of results separate.
 
 | Scope | Tracked module directories |
 |---|---|
@@ -88,7 +103,12 @@ module graphs target x/net v0.65.0, mimetype v1.4.16, validator v10.30.6,
 google/jsonschema-go v0.4.4, santhosh-tekuri/jsonschema/v6 v6.0.3,
 x/mod v0.44.0, x/text v0.45.0, x/crypto v0.62.0, x/sync v0.25.0,
 x/sys v0.51.0, x/term v0.49.0, x/time v0.16.0, x/tools v0.54.0,
-go.yaml.in/yaml/v3 v3.0.6 and gopkg.in/yaml.v3 v3.0.1 where selected.
+go.yaml.in/yaml/v4 v4.0.0 for manifest loading and the agents schema test.
+Dependencies still importing go.yaml.in/yaml/v3 or gopkg.in/yaml.v3
+use their respective v3.0.6 and v3.0.1 paths. Never redirect those
+imports across major versions. Dependencies with no packages in
+the test build can select lower versions through their importers.
+Avoid adding artificial requirements that tidy removes.
 Use `go list -m all` to check selected versions after minimal version selection.
 
 A fresh external module must resolve the versioned archives without a workspace

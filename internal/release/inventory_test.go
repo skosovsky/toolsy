@@ -11,7 +11,7 @@ import (
 func TestModulePathsMatchRepositoryDirectories(t *testing.T) {
 	// Arrange.
 	root := repoRoot(t)
-	modules := strings.Fields(command(t, root, nil, "make", "-s", "modules"))
+	modules := strings.Fields(command(t, root, nil, "make", "--no-print-directory", "-s", "modules"))
 	rootPath := ""
 	// Act / Assert: every automatically discovered module has its directory-based path.
 	for _, dir := range modules {

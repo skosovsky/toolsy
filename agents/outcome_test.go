@@ -15,7 +15,7 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
-	"go.yaml.in/yaml/v3"
+	"go.yaml.in/yaml/v4"
 
 	"github.com/skosovsky/toolsy"
 )
@@ -36,7 +36,7 @@ func TestPinnedNormativeStatusFixture(t *testing.T) {
 		} `yaml:"components"`
 	}
 	// Act.
-	require.NoError(t, yaml.Unmarshal(raw, &spec))
+	require.NoError(t, yaml.Load(raw, &spec))
 	// Assert: no A2A failure/cancellation vocabulary invented as normative.
 	require.Equal(
 		t,
