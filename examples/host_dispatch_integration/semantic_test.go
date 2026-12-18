@@ -281,11 +281,6 @@ func TestIntegrationRealGuardDecisionsAndNoAutomaticRetry(t *testing.T) {
 	}
 }
 
-type state struct {
-	CallID, OperationID, ActivityID string
-	Result                          []byte
-}
-
 func TestIntegrationAdmission(t *testing.T) {
 	// Arrange. Use the actual manifest to admit every call before allocating intents.
 	var effects, issued atomic.Int32

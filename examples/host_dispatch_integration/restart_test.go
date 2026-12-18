@@ -72,7 +72,7 @@ func TestIntegrationCheckpointFailures(t *testing.T) {
 			result, err := f.runner.Start(ctx, "run", original())
 			// Assert.
 			assertNoCheckpoint(t, f.store)
-			if !errors.Is(err, want) || f.calls.Load() != 0 || result != nil && len(result.State.Result) != 0 {
+			if !errors.Is(err, want) || f.calls.Load() != 0 || result != nil && result.State.ActivityID != "" {
 				t.Fatalf("result=%+v err=%v calls=%d", result, err, f.calls.Load())
 			}
 		})
@@ -186,6 +186,12 @@ func (s *captureLink) Claim(ctx context.Context, c toolsy.OperationClaim) (tools
 	return s.OperationStore.Claim(ctx, c)
 }
 
+type state struct{ CallID, OperationID, ActivityID string }
+type delivery struct {
+	State state
+	Model *recipe.ModelResult
+}
+
 type fixture struct {
 	calls         atomic.Int32
 	store         *diskCheckpoints
@@ -212,7 +218,7 @@ func newFixture(t *testing.T, dir, mode string) *fixture {
 		t.Fatal(err)
 	}
 	f := &fixture{mode: mode, ops: ops, store: store}
-	var target toolsy.OperationStore = ops
+	var target toolsy.OperationStore = readOnly{ops}
 	if mode == "start" {
 		f.link = &captureLink{OperationStore: ops, path: filepath.Join(dir, "correlation")}
 		target = f.link
@@ -266,17 +272,23 @@ func (f *fixture) step(ctx context.Context, s state) (state, flowy.Directive, er
 			return nil, errLost
 		},
 		Reconcile: func(ctx context.Context, record flowy.ActivityRecord) ([]byte, error) {
-			return f.replay(ctx, s, record.Identity)
+			return f.reference(ctx, s, record.Identity)
 		},
 	})
 	if err != nil {
 		return s, flowy.Fail("host-dispatch"), err
 	}
-	s.ActivityID, s.Result = out.Identity, out.Payload
+	if string(out.Payload) != s.OperationID {
+		return s, flowy.Fail("wrong-operation"), errNoLink
+	}
+	s.ActivityID = out.Identity
 	return s, flowy.End(), nil
 }
 
-func (f *fixture) replay(ctx context.Context, s state, identity string) ([]byte, error) {
+func (f *fixture) reference(ctx context.Context, s state, identity string) ([]byte, error) {
+	if f.link == nil || identity == "" {
+		return nil, errNoLink
+	}
 	link := f.link.link
 	if link.Activity != identity || link.Original != s.CallID || link.Operation != s.OperationID ||
 		link.Binding.OperationID != s.OperationID {
@@ -289,6 +301,25 @@ func (f *fixture) replay(ctx context.Context, s state, identity string) ([]byte,
 	if !ok || item.State != toolsy.OperationCompleted || item.AttemptID != link.Attempt {
 		return nil, flowy.ErrActivityUnknown
 	}
+	return []byte(s.OperationID), nil
+}
+
+// Never persist a model projection. Even terminal Resume results must pass
+// current policy and a read-only receipt lookup before leaving the host.
+func (f *fixture) resume(ctx context.Context, token flowy.ResumeToken) (*delivery, error) {
+	completed, err := f.runner.Resume(ctx, token)
+	if err != nil {
+		return nil, err
+	}
+	if completed == nil || completed.Status != flowy.RunStatusCompleted {
+		return nil, flowy.ErrActivityUnknown
+	}
+	s := completed.State
+	if _, err = f.reference(ctx, s, s.ActivityID); err != nil {
+		return nil, err
+	}
+	link := f.link.link
+	identity := s.ActivityID
 	r, _ := hostRequest()
 	r.Tool, r.Args = "write", []byte(activityInput)
 	r.CallID, r.OperationID, r.ActivityIdentity = s.CallID, s.OperationID, activity{identity}
@@ -316,7 +347,7 @@ func (f *fixture) replay(ctx context.Context, s state, identity string) ([]byte,
 	if !validReplay(result) {
 		return nil, flowy.ErrActivityUnknown
 	}
-	return json.Marshal(result.Model)
+	return &delivery{State: s, Model: result.Model}, nil
 }
 
 func startLost(t *testing.T, dir string) {
@@ -338,29 +369,25 @@ func checkRecovery(t *testing.T, dir, mode string) {
 	if err := readJSON(filepath.Join(dir, "resume"), &token); err != nil {
 		t.Fatal(err)
 	}
-	second, err := f.runner.Resume(t.Context(), token)
-	duplicate, again := f.runner.Resume(t.Context(), token)
+	second, err := f.resume(t.Context(), token)
+	duplicate, again := f.resume(t.Context(), token)
 	// Assert. The old token can never publish an additional answer.
 	if f.calls.Load() != 0 {
 		t.Fatalf("repeated effects=%d", f.calls.Load())
 	}
+	if !errors.Is(again, flowy.ErrConcurrencyConflict) || duplicate != nil {
+		t.Fatalf("duplicate=%+v err=%v calls=%d", duplicate, again, f.calls.Load())
+	}
 	if want := map[string]error{"revoked": errRevoked, "unlinked": errNoLink}[mode]; want != nil {
-		if !errors.Is(again, want) || duplicate != nil && len(duplicate.State.Result) != 0 || !errors.Is(err, want) ||
-			second != nil && len(second.State.Result) != 0 {
+		if !errors.Is(err, want) || second != nil {
 			t.Fatalf("unauthorized result=%+v err=%v", second, err)
 		}
 		return
 	}
-	if !errors.Is(again, flowy.ErrConcurrencyConflict) || duplicate != nil || f.calls.Load() != 0 {
-		t.Fatalf("duplicate=%+v err=%v calls=%d", duplicate, again, f.calls.Load())
-	}
-	if err != nil || second == nil {
+	if err != nil || second == nil || second.Model == nil {
 		t.Fatalf("resume=%+v err=%v", second, err)
 	}
-	var result recipe.ModelResult
-	if err = json.Unmarshal(second.State.Result, &result); err != nil {
-		t.Fatal(err)
-	}
+	result := second.Model
 	want := "provider-original"
 	if mode == "linked" {
 		want = "recovered-provider"
@@ -473,6 +500,40 @@ func assertNoCheckpoint(t *testing.T, memory *diskCheckpoints) {
 		); !errors.Is(loadErr, flowy.ErrThreadNotFound) ||
 			len(store.rows) != 0 {
 			t.Fatalf("uncommitted rows=%d error=%v", len(store.rows), loadErr)
+		}
+	}
+}
+
+func TestIntegrationCompletedRevocation(t *testing.T) {
+	// Arrange. Capture both the completed Activity and terminal checkpoint.
+	dir := t.TempDir()
+	startLost(t, dir)
+	f := newFixture(t, dir, "continue")
+	token, err := flowy.InspectExecutionResume(t.Context(), f.store, "run")
+	if err != nil {
+		t.Fatal(err)
+	}
+	n := len(f.store.rows)
+	delivered, err := f.resume(t.Context(), token)
+	if err != nil || delivered == nil || len(f.store.rows) != n+2 {
+		t.Fatal(delivered, err, len(f.store.rows)-n)
+	}
+	for i := n + 1; i <= len(f.store.rows); i++ {
+		if e := saveJSON(filepath.Join(dir, "checkpoint"), f.store.rows[:i]); e != nil {
+			t.Fatal(e)
+		}
+		revoked := newFixture(t, dir, "revoked")
+		current, e := flowy.InspectExecutionResume(t.Context(), revoked.store, "run")
+		if e != nil {
+			t.Fatal(e)
+		}
+		// Act. Use a current token, so a stale revision cannot mask bypass.
+		got, denied := revoked.resume(t.Context(), current)
+		// Assert.
+		if !errors.Is(denied, errRevoked) || got != nil || revoked.replayAttempt == "" ||
+			revoked.replayAttempt == f.replayAttempt ||
+			revoked.calls.Load() != 0 {
+			t.Fatalf("revision=%d reply=%+v err=%v", i, got, denied)
 		}
 	}
 }

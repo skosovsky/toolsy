@@ -52,8 +52,12 @@ TestIntegrationRestart starts a child process, commits a tool result in
 filejournal and loses delivery. A single writer saves sealed Flowy checkpoint
 revisions by rename. The parent restores the test store from those revisions
 without running nodes and delivers the same Resume twice. The original call
-and Activity link survive a verified provider change. Replay runs through
-current policy. A duplicate stale token conflicts after success. Denied
+and Activity link survive a verified provider change. The Activity outcome stores
+only the operation reference. Neither workflow state nor completed Activity
+contains a model response. Every delivery after Resume, including recovery
+from an already completed checkpoint with a current token, must pass the
+current session policy and read-only journal lookup. The stale token conflicts
+once the workflow advances, even if delivery was denied. Denied
 recovery returns no payload. This tests process exit, with no durability
 claim for power loss, concurrent file writers or a distributed database.
 TestIntegrationLostReceipt models an external system retaining the encoded
