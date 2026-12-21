@@ -110,7 +110,7 @@ setup:
 build vet fmt:
 	@for module in $(MODULES); do \
 		printf '\n[%s] %s\n' "$@" "$$module"; \
-		(cd "$$module" && go $@ ./...) || exit $$?; \
+		(cd "$$module" && go $@ $(if $(filter build,$@),-o /dev/null) ./...) || exit $$?; \
 		if [ "$@" = fmt ]; then (cd "$$module" && golangci-lint fmt) || exit $$?; fi; \
 	done
 
