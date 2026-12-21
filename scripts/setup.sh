@@ -6,6 +6,8 @@ tools="$PWD/.tools"
 export GOWORK=off GOTOOLCHAIN=local GOBIN="$tools/bin"
 export PATH="$GOBIN:$tools/go/bin:$PATH"
 mkdir -p "$GOBIN"
+tmp=$(mktemp -d "$tools/setup.XXXXXX")
+trap 'rm -rf "$tmp"' EXIT
 
 if [[ $(go env GOVERSION 2>/dev/null || true) != "go$version" ]]; then
   case "$version-$(uname -s)-$(uname -m)" in
@@ -13,8 +15,6 @@ if [[ $(go env GOVERSION 2>/dev/null || true) != "go$version" ]]; then
     1.27.5-Linux-aarch64) arch=arm64; sha=6646f0fca41f88090aef3ebbfc2b93a80b33c329f16f8a140302809eea0ebbdb ;;
     *) echo "Install Go $version and rerun setup" >&2; exit 1 ;;
   esac
-  tmp=$(mktemp -d "$tools/install.XXXXXX")
-  trap 'rm -rf "$tmp"' EXIT
   curl -fsSL --retry 3 "https://go.dev/dl/go$version.linux-$arch.tar.gz" -o "$tmp/go.tgz"
   echo "$sha  $tmp/go.tgz" | sha256sum -c -
   tar -xzf "$tmp/go.tgz" -C "$tmp"
@@ -36,5 +36,12 @@ install_tool github.com/golangci/golangci-lint/v2/cmd/golangci-lint github.com/g
 install_tool golang.org/x/vuln/cmd/govulncheck golang.org/x/vuln v1.11.0
 make --no-print-directory -s modules | while IFS= read -r module; do
   printf '[setup] %s\n' "$module"
-  (cd "$module" && go mod download)
+  # Generator tests run tidy in isolated consumers. Preload their indirect
+  # test dependencies without expanding the repository's go.sum files.
+  (
+    cd "$module"
+    cp go.mod "$tmp/check.mod"
+    cp go.sum "$tmp/check.sum"
+    go mod download -modfile="$tmp/check.mod" all
+  )
 done
