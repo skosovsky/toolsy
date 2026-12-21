@@ -23,6 +23,13 @@ endif
 .PHONY: release-patch release release-inspect release-resume release-finish
 
 # Record discovery and test events per module, including skips.
+## make test               Run race tests
+## make test-integration   Run integration tests (Docker required)
+## make test-e2e           Run end-to-end tests (Go Proxy required)
+## make test-live          Run live tests (may incur charges)
+## make cover              Collect module coverage
+## make bench              Run benchmarks
+## make fuzz               Fuzz each target for 30 seconds
 test test-integration test-e2e test-live cover bench fuzz:
 	@for module in $(MODULES); do \
 		printf '\n[%s] %s\n' "$@" "$$module"; \
