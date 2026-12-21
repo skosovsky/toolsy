@@ -33,7 +33,9 @@ endif
 test test-integration test-e2e test-live cover bench fuzz:
 	@for module in $(MODULES); do \
 		printf '\n[%s] %s\n' "$@" "$$module"; \
-		(cd "$$module" && python3 "$(CURDIR)/scripts/profile.py" "$(patsubst test-%,%,$@)") || exit $$?; \
+		reaper=; \
+		if [ "$$module" = adapters/sandbox/host ] && command -v tini >/dev/null; then reaper="tini -s --"; fi; \
+		(cd "$$module" && $$reaper python3 "$(CURDIR)/scripts/profile.py" "$(patsubst test-%,%,$@)") || exit $$?; \
 	done
 
 VULN_DB := https://vuln.go.dev
