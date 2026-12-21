@@ -5,7 +5,7 @@ go 1.27.5
 require (
 	github.com/modelcontextprotocol/go-sdk v1.9.1
 	github.com/santhosh-tekuri/jsonschema/v6 v6.0.3
-	github.com/skosovsky/toolsy v0.0.0
+	github.com/skosovsky/toolsy v0.22.2
 	github.com/stretchr/testify v1.12.1
 	golang.org/x/oauth2 v0.38.0
 )
@@ -21,5 +21,3 @@ require (
 	golang.org/x/text v0.45.0 // indirect
 	golang.org/x/time v0.16.0 // indirect
 )
-
-replace github.com/skosovsky/toolsy => ../

@@ -6,7 +6,7 @@ require (
 	github.com/containerd/errdefs v1.0.0
 	github.com/moby/moby/api v1.57.1
 	github.com/moby/moby/client v0.6.4
-	github.com/skosovsky/toolsy v0.0.0
+	github.com/skosovsky/toolsy v0.22.2
 	github.com/stretchr/testify v1.12.1
 )
 
@@ -35,5 +35,3 @@ require (
 	golang.org/x/sys v0.51.0 // indirect
 	golang.org/x/text v0.45.0 // indirect
 )
-
-replace github.com/skosovsky/toolsy => ../../..
