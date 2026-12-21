@@ -9,3 +9,19 @@ coverage.out
 .vscode/
 .cursor/
 .serena/
+
+# Local builds and development tools
+/bin/
+/dist/
+/.tools/
+/.cache/
+__pycache__/
+*.pyc
+*.prof
+*.test.exe
+*.coverprofile
+.DS_Store
+Thumbs.db
+.env
+.env.*
+!.env.example
