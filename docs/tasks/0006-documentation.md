@@ -1,7 +1,7 @@
 ---
 id: 0006
 title: "Документация и примеры"
-status: blocked
+status: done
 priority: medium
 created: 2026-03-02
 ---
@@ -133,6 +133,8 @@ examples/full_agent/main.go (Интеграционный уровень):
 
 ## Заметки
 
-Требует подтверждения по текущему коду. Без доказательств приёмки задача не включается в активную очередь.
+Вместе с README добавлены исполняемые примеры в example_test.go, examples/calculator и examples/full_agent. Текущая точка входа для первого запуска — examples/calculator/main.go.
+
+История изменений — [cbca75a](https://github.com/skosovsky/toolsy/commit/cbca75ab52fcb24da8b02c5a61f12c97d2cf7e75).
 
 Источник: `.cursor/docs/task6.md`. Архивный текст, команды автоматически не выполнять.

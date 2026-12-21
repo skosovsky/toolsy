@@ -1,7 +1,7 @@
 ---
 id: 0034
 title: "Миграция клиента MCP 2026-07-28"
-status: blocked
+status: done
 priority: medium
 created: 2026-08-06
 ---
@@ -603,6 +603,8 @@ Patch/minor release недопустим. Завершение задачи оз
 
 ## Заметки
 
-Требует подтверждения по текущему коду. Без доказательств приёмки задача не включается в активную очередь.
+Переход на 2026-07-28 включал клиент, транспорт и протокольные тесты. В docs/migration-task34.md контракт явно отмечен как исторический. Текущую реализацию описывают docs/migration-mcp-sdk.md и mcp/README.md.
+
+История изменений — [5993227](https://github.com/skosovsky/toolsy/commit/5993227f01e6551d0d6c8f77aaa2855c7d03a7ea), [817f3d6](https://github.com/skosovsky/toolsy/commit/817f3d65809fc363159a93dbea5f134ac5ea1540).
 
 Источник: `.cursor/docs/task34.md`. Архивный текст, команды автоматически не выполнять.

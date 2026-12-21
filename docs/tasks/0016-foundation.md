@@ -1,7 +1,7 @@
 ---
 id: 0016
 title: "Vision 2026 Foundation"
-status: blocked
+status: done
 priority: medium
 created: 2026-03-26
 ---
@@ -169,6 +169,8 @@ Baseline проблем, блокирующих реализацию, не ос�
 
 ## Заметки
 
-Требует подтверждения по текущему коду. Без доказательств приёмки задача не включается в активную очередь.
+Трассировка изолирована в ext/toolsyotel/middleware.go. Корневой go.mod не импортирует OTel. TestMiddlewareShortCircuitSkipsInnerTool в middleware_test.go проверяет остановку цепочки. Связывание зависимостей хоста с тех пор перешло на RunEnv.
+
+История изменений — [32ed79e](https://github.com/skosovsky/toolsy/commit/32ed79ef945dfd9ad5e322c6447ea9f4496fb367).
 
 Источник: `.cursor/docs/task16.md`. Архивный текст, команды автоматически не выполнять.

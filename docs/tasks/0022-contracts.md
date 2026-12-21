@@ -1,7 +1,7 @@
 ---
 id: 0022
 title: "Переход на новые контракты"
-status: blocked
+status: done
 priority: medium
 created: 2026-06-03
 ---
@@ -139,6 +139,8 @@ func Lookup[T any](env *RunEnv, key string) (T, bool)
 
 ## Заметки
 
-Требует подтверждения по текущему коду. Без доказательств приёмки задача не включается в активную очередь.
+Добавлены CallParser, DecodeChunkAs, структурированный ToolError и типизированный доступ через RunEnv. Их проверяют callparser_test.go, chunk_decode_test.go, errors_test.go и runenv_test.go. Статус относится к библиотеке и её примерам, не ко всем внешним приложениям.
+
+История изменений — [07965b7](https://github.com/skosovsky/toolsy/commit/07965b712565b92ff67816be3d2c9a3519c3609c).
 
 Источник: `.cursor/docs/task22.md`. Архивный текст, команды автоматически не выполнять.

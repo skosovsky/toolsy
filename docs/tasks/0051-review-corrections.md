@@ -1,7 +1,7 @@
 ---
 id: 0051
 title: "План исправлений по итогам код-ревью (toolsy)"
-status: blocked
+status: done
 priority: medium
 created: 2026-02-28
 ---
@@ -54,6 +54,8 @@ created: 2026-02-28
 
 ## Заметки
 
-Требует подтверждения по текущему коду. Без доказательств приёмки задача не включается в активную очередь.
+В validation.go schemaValidator реализован как интерфейс с Validate, что устраняет исходное несоответствие типов. Динамические инструменты и ошибки описаны в README.md и errors.go. Локальный TD.md не входит в публичный контракт. CHANGELOG.md был добавлен позднее. Рекомендации после исправления не являлись условиями его приёмки.
+
+История изменений — [e0d9f2c](https://github.com/skosovsky/toolsy/commit/e0d9f2c7cf24c78f7987c3761c41e1721d76dc43), [95491fd](https://github.com/skosovsky/toolsy/commit/95491fd4bdb85d7ecb0808874512e2a25f0d4124).
 
 Источник: `.cursor/docs/code-review-corrections-plan.md`. Архивный текст, команды автоматически не выполнять.

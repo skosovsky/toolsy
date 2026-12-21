@@ -1,7 +1,7 @@
 ---
 id: 0030
 title: "Описание агента и проверка движком"
-status: blocked
+status: done
 priority: medium
 created: 2026-06-14
 ---
@@ -96,6 +96,8 @@ See migration-task30 § documented exceptions: Stat→Open race, stream partial 
 
 ## Заметки
 
-Требует подтверждения по текущему коду. Без доказательств приёмки задача не включается в активную очередь.
+Разделены ограниченное чтение и отображение с усечением в textprocessor/truncate.go. Проверены MapToolkitReadError в read_helpers.go, classifySSEScanError в agents/sse.go и finishGeneratorRead в internal/toolsygen/generator.go. Правила и исключения зафиксированы в docs/migration-task30.md.
+
+История изменений — [8b3aff4](https://github.com/skosovsky/toolsy/commit/8b3aff4d3f2991cfb31007313656297378c33df5), [dc27102](https://github.com/skosovsky/toolsy/commit/dc27102c297b7767d9aae43a77769a471f542c96).
 
 Источник: `.cursor/docs/task30.md`. Архивный текст, команды автоматически не выполнять.

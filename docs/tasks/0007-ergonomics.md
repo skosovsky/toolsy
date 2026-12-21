@@ -1,7 +1,7 @@
 ---
 id: 0007
 title: "Эргономика и производительность"
-status: blocked
+status: done
 priority: medium
 created: 2026-03-05
 ---
@@ -114,6 +114,8 @@ Iterators:
 
 ## Заметки
 
-Требует подтверждения по текущему коду. Без доказательств приёмки задача не включается в активную очередь.
+Введены RawData и итератор. Позднее RawData удалён при смене контракта Chunk. Сейчас registry.go содержит ExecuteIter, registry_test.go проверяет итерацию и отмену, а данные передаются через Chunk.Data.
+
+История изменений — [da9e43d](https://github.com/skosovsky/toolsy/commit/da9e43ddef1b21c86c0ad5de49c54ed4d80f0e9b), [3612254](https://github.com/skosovsky/toolsy/commit/3612254663de3e871005fcf9a4e3a652e983f3d5).
 
 Источник: `.cursor/docs/task7.md`. Архивный текст, команды автоматически не выполнять.

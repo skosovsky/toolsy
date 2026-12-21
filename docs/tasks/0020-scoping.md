@@ -1,7 +1,7 @@
 ---
 id: 0020
 title: "Область полномочий"
-status: blocked
+status: done
 priority: medium
 created: 2026-05-17
 ---
@@ -119,6 +119,8 @@ func ValidateContract(reg *Registry, requiredNames []string) error {
 
 ## Заметки
 
-Требует подтверждения по текущему коду. Без доказательств приёмки задача не включается в активную очередь.
+Введены ограничение реестра и проверка обязательных инструментов. Сейчас используются Registry.Subset в registry.go, RegistryView в registry_view.go и ValidateManifestContract в manifest_set.go. Пустая выборка не открывает весь каталог.
+
+История изменений — [483f0a9](https://github.com/skosovsky/toolsy/commit/483f0a99ffcacd42e5ae7d75a537c0791ed44f44), [493ee3f](https://github.com/skosovsky/toolsy/commit/493ee3fcb9785b0b5c46f615a71c5b771ca487ef), [28bc6f5](https://github.com/skosovsky/toolsy/commit/28bc6f556b5935d684890631cc2f0cf2462c58b1).
 
 Источник: `.cursor/docs/task20.md`. Архивный текст, команды автоматически не выполнять.

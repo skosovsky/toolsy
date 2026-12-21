@@ -1,7 +1,7 @@
 ---
 id: 0013
 title: "Рефакторинг ядра"
-status: blocked
+status: done
 priority: medium
 created: 2026-03-25
 ---
@@ -155,6 +155,8 @@ created: 2026-03-25
 
 ## Заметки
 
-Требует подтверждения по текущему коду. Без доказательств приёмки задача не включается в активную очередь.
+Состояние вызовов вынесено в Session и SessionTrack, регистрация схем — в SchemaRegistry. Действующий код в session.go и schema.go. Учёт попыток проверяет TestSessionTrackCallAttempts.
+
+История изменений — [f5c489b](https://github.com/skosovsky/toolsy/commit/f5c489bb13d73ff9d41328c1c4b49b35b72ad60f).
 
 Источник: `.cursor/docs/task13.md`. Архивный текст, команды автоматически не выполнять.

@@ -1,7 +1,7 @@
 ---
 id: 0026
 title: "Усиление гарантий библиотеки"
-status: blocked
+status: done
 priority: medium
 created: 2026-06-05
 ---
@@ -132,6 +132,8 @@ collectYield := func(c Chunk) error {
 
 ## Заметки
 
-Требует подтверждения по текущему коду. Без доказательств приёмки задача не включается в активную очередь.
+Запрет вложенных AsAsyncTool при сборке проверяет TestRegistryBuilder_NestedAsyncTool_FailsBuild_WithUse. Лимит выдачи проверяет TestAsAsyncTool_MaxCollectedChunks_Exceeded. В runenv.go конструктор принимает сессию, тесты генерации находятся в internal/toolsygen.
+
+История изменений — [95491fd](https://github.com/skosovsky/toolsy/commit/95491fd4bdb85d7ecb0808874512e2a25f0d4124).
 
 Источник: `.cursor/docs/task26.md`. Архивный текст, команды автоматически не выполнять.

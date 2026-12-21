@@ -1,7 +1,7 @@
 ---
 id: 0033
 title: "Клиент MCP 2025-11-25"
-status: blocked
+status: done
 priority: medium
 created: 2026-08-04
 ---
@@ -457,6 +457,8 @@ Patch/minor release для этой задачи недопустим: compatibi
 
 ## Заметки
 
-Требует подтверждения по текущему коду. Без доказательств приёмки задача не включается в активную очередь.
+В 7b5cf0b реализован клиент для версии протокола 2025-11-25. Затем заменён протоколом 2026-07-28 и официальным SDK. Это закрытый исторический этап, а не обещание поддержки старого клиента в текущем mcp.
+
+История изменений — [7b5cf0b](https://github.com/skosovsky/toolsy/commit/7b5cf0bcf56fdb87e2fe7c13a80112ffe1fae1ec), [5993227](https://github.com/skosovsky/toolsy/commit/5993227f01e6551d0d6c8f77aaa2855c7d03a7ea), [817f3d6](https://github.com/skosovsky/toolsy/commit/817f3d65809fc363159a93dbea5f134ac5ea1540).
 
 Источник: `.cursor/docs/task33.md`. Архивный текст, команды автоматически не выполнять.

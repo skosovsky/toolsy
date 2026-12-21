@@ -1,7 +1,7 @@
 ---
 id: 0009
 title: "Runtime Guard"
-status: blocked
+status: done
 priority: medium
 created: 2026-03-12
 ---
@@ -117,6 +117,8 @@ type ArgumentValidator interface {
 
 ## Заметки
 
-Требует подтверждения по текущему коду. Без доказательств приёмки задача не включается в активную очередь.
+Введены проверка аргументов, ограничитель шагов и флаги безопасности. В исходной ревизии есть TestRegistry_Validator_BlocksExecution и TestRegistry_MaxSteps_ExceedsLimit. Сейчас ограничения сессии проверяют session_test.go и runpolicy_test.go, флаги описаны в options.go.
+
+История изменений — [4ca2c5a](https://github.com/skosovsky/toolsy/commit/4ca2c5a23cc1cdebaf01b266698cc8ab6f70bd0a), [b515452](https://github.com/skosovsky/toolsy/commit/b5154527c35c90305ac022c5ca710206ee2bb3da).
 
 Источник: `.cursor/docs/task9.md`. Архивный текст, команды автоматически не выполнять.

@@ -1,7 +1,7 @@
 ---
 id: 0049
 title: "Линтер contracts/grpc"
-status: blocked
+status: done
 priority: medium
 created: 2026-03-23
 ---
@@ -131,6 +131,8 @@ isProject: false
 
 ## Заметки
 
-Требует подтверждения по текущему коду. Без доказательств приёмки задача не включается в активную очередь.
+Изменены contracts/grpc/reflection.go, names.go и dynamic_call.go. Сегодня Reflect делегирует сборку buildToolsFromRegistry. Тесты фильтрации и лимитов находятся в reflection_limits_test.go. Критерий нулевого числа замечаний проверен на текущем модуле.
+
+История изменений — [c76ecb9](https://github.com/skosovsky/toolsy/commit/c76ecb9c6b089fd1a1ed7fd077dac5192c96c17b).
 
 Источник: `.cursor/plans/lint_contracts_grpc_cd01a285.plan.md`. Архивный текст, команды автоматически не выполнять.

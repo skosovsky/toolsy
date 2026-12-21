@@ -1,7 +1,7 @@
 ---
 id: 0035
 title: "Контракты исполнения и адаптеры"
-status: blocked
+status: done
 priority: medium
 created: 2026-10-03
 ---
@@ -343,6 +343,8 @@ AAA regression: подписка с пустым fragment и дочерний UR
 
 ## Заметки
 
-Требует подтверждения по текущему коду. Без доказательств приёмки задача не включается в активную очередь.
+В docs/task35-audit-completeness.md учтено 121 требование. Приняты 67 пунктов активного объёма, из них 66 реализованы и одно отклонение согласовано. Ещё 54 отложены. Итоговый вердикт в docs/task35-audit-correctness.md — PASS. См. prepared_execution.go и operation_store.go.
+
+История изменений — [a5f5d41](https://github.com/skosovsky/toolsy/commit/a5f5d41639f3d03b68209af6d1db6c1eb6ca8964).
 
 Источник: `.cursor/docs/task35.md`. Архивный текст, команды автоматически не выполнять.

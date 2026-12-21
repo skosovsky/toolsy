@@ -1,7 +1,7 @@
 ---
 id: 0019
 title: "Выделение механизмов устойчивости"
-status: blocked
+status: done
 priority: medium
 created: 2026-04-01
 ---
@@ -131,6 +131,8 @@ created: 2026-04-01
 
 ## Заметки
 
-Требует подтверждения по текущему коду. Без доказательств приёмки задача не включается в активную очередь.
+Удалены middleware_retry.go и его тесты, изменены async.go и exectool/tool.go. Пример в examples/resiliency/main.go показывает, как хост подключает Routery.
+
+История изменений — [1ea1080](https://github.com/skosovsky/toolsy/commit/1ea108064edc946f185d76298e31dacd7472a836).
 
 Источник: `.cursor/docs/task19.md`. Архивный текст, команды автоматически не выполнять.

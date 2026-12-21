@@ -1,7 +1,7 @@
 ---
 id: 0012
 title: "Исполнение кода и адаптеры песочниц"
-status: blocked
+status: done
 priority: medium
 created: 2026-03-21
 ---
@@ -188,6 +188,8 @@ func New(sandbox Sandbox, opts ...Option) (toolsy.Tool, error) {
 
 ## Заметки
 
-Требует подтверждения по текущему коду. Без доказательств приёмки задача не включается в активную очередь.
+Введены exectool и пять реализаций в adapters/sandbox. В host, starlark, wazero, docker и e2b есть отдельные go.mod и тесты. Условия запуска Docker описаны в docs/verification.md. Работа с реальным аккаунтом E2B этой сверкой не проверялась.
+
+История изменений — [c76ecb9](https://github.com/skosovsky/toolsy/commit/c76ecb9c6b089fd1a1ed7fd077dac5192c96c17b).
 
 Источник: `.cursor/docs/task12.md`. Архивный текст, команды автоматически не выполнять.

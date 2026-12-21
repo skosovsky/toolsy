@@ -1,7 +1,7 @@
 ---
 id: 0050
 title: "Исправления Runtime Guard"
-status: blocked
+status: done
 priority: medium
 created: 2026-03-13
 ---
@@ -100,6 +100,8 @@ isProject: false
 
 ## Заметки
 
-Требует подтверждения по текущему коду. Без доказательств приёмки задача не включается в активную очередь.
+В первой ревизии registry.go увеличивает счётчик до проверки лимита, TestExecutionCount проверяет нулевой лимит, TestOverrideTool_ToolMetadataDelegation — передачу метаданных. Обработка ErrValidation сохранилась при последующей смене текста ошибки. Текущий учёт шагов принадлежит Session. Старые pending в плане не описывают текущее состояние.
+
+История изменений — [4ca2c5a](https://github.com/skosovsky/toolsy/commit/4ca2c5a23cc1cdebaf01b266698cc8ab6f70bd0a), [b515452](https://github.com/skosovsky/toolsy/commit/b5154527c35c90305ac022c5ca710206ee2bb3da), [f5c489b](https://github.com/skosovsky/toolsy/commit/f5c489bb13d73ff9d41328c1c4b49b35b72ad60f).
 
 Источник: `.cursor/plans/task9_review_fixes_1e3ce6e0.plan.md`. Архивный текст, команды автоматически не выполнять.

@@ -1,7 +1,7 @@
 ---
 id: 0017
 title: "Эксплуатация библиотеки"
-status: blocked
+status: done
 priority: medium
 created: 2026-03-27
 ---
@@ -306,6 +306,8 @@ type BudgetTracker interface {
 
 ## Заметки
 
-Требует подтверждения по текущему коду. Без доказательств приёмки задача не включается в активную очередь.
+Изначально добавлены четыре middleware. Бюджет, форматирование ошибок и усечение остались в middleware_budget.go, middleware_error_formatter.go и middleware_truncation.go. Повторы осознанно вынесены в задаче 0019.
+
+История изменений — [a6304e8](https://github.com/skosovsky/toolsy/commit/a6304e8054be5b6b878a9a58f4183c69f56c3cd9), [1ea1080](https://github.com/skosovsky/toolsy/commit/1ea108064edc946f185d76298e31dacd7472a836).
 
 Источник: `.cursor/docs/task17.md`. Архивный текст, команды автоматически не выполнять.

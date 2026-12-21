@@ -1,7 +1,7 @@
 ---
 id: 0041
 title: "Toolsy: исправить дефекты исполнения, transport и контрактов"
-status: blocked
+status: done
 priority: medium
 created: 2026-10-06
 ---
@@ -315,6 +315,8 @@ Mutex удерживается на внешнем Load/Save. Первый за�
 
 ## Заметки
 
-Требует подтверждения по текущему коду. Без доказательств приёмки задача не включается в активную очередь.
+Итоговый отчёт docs/reviews/task41-final.md доступен в коммите 82e5131. Он подтверждает приёмку строки 40 и содержит привязки предыдущих строк к исправлениям и двум ревью. В текущем дереве остались docs/migration-task41.md и docs/task41-documentation-checklist.md. Один чек-лист не подтверждал бы закрытие.
+
+История изменений — [4dec511](https://github.com/skosovsky/toolsy/commit/4dec5112a0365dd88ec6ced740a33b3719c05cd3), [82e5131](https://github.com/skosovsky/toolsy/commit/82e51316c272de6241cae429d70a33ecbfad5220).
 
 Источник: `.cursor/tasks/task41-toolsy-review-remediation.md`. Архивный текст, команды автоматически не выполнять.

@@ -1,7 +1,7 @@
 ---
 id: 0015
 title: "Очистка API v2"
-status: blocked
+status: done
 priority: medium
 created: 2026-03-26
 ---
@@ -154,6 +154,8 @@ task15 считается завершенным, когда одновреме�
 
 ## Заметки
 
-Требует подтверждения по текущему коду. Без доказательств приёмки задача не включается в активную очередь.
+Очистка API ввела ToolInput и готовый MCP Connect. Отдельный коммит перевёл scratchpad на состояние вызова и добавил TestScratchpad_RequiresStateStore. Прямой вызов и реестр проверяются в attachments_test.go. Позже WithRequiresConfirmation появился снова как опция манифеста.
+
+История изменений — [3612254](https://github.com/skosovsky/toolsy/commit/3612254663de3e871005fcf9a4e3a652e983f3d5), [1611a31](https://github.com/skosovsky/toolsy/commit/1611a312b7f70fa810534308b080d5dc39439c6b), [645c164](https://github.com/skosovsky/toolsy/commit/645c1641adea22956c64cfa745b6d98144caf8ce).
 
 Источник: `.cursor/docs/task15.md`. Архивный текст, команды автоматически не выполнять.

@@ -1,7 +1,7 @@
 ---
 id: 0021
 title: "Архитектура ядра"
-status: blocked
+status: done
 priority: medium
 created: 2026-05-29
 ---
@@ -150,6 +150,8 @@ created: 2026-05-29
 
 ## Заметки
 
-Требует подтверждения по текущему коду. Без доказательств приёмки задача не включается в активную очередь.
+Управление и завершение отделены от результата. См. completion.go, authorizer.go и control_contract_test.go. Современная типизированная передача эффектов проверяется в TestTask31TypedToolPipeline_ContextPolicyOutcomeEffects. Историческая схема передачи сервисов заменена.
+
+История изменений — [645c164](https://github.com/skosovsky/toolsy/commit/645c1641adea22956c64cfa745b6d98144caf8ce), [999a016](https://github.com/skosovsky/toolsy/commit/999a0165d88cf4939a3cfa4383e8efb0e0e3e646).
 
 Источник: `.cursor/docs/task21.md`. Архивный текст, команды автоматически не выполнять.

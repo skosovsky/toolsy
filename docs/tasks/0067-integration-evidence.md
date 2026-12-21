@@ -1,7 +1,7 @@
 ---
 id: 0067
 title: "Проверить исполнение в приложении и совместимость соседних модулей"
-status: blocked
+status: done
 priority: medium
 created: 2026-12-18
 ---
@@ -40,6 +40,8 @@ created: 2026-12-18
 
 ## Заметки
 
-Требует подтверждения по текущему коду. Без доказательств приёмки задача не включается в активную очередь.
+В examples/host_dispatch_integration реализованы проверки пакетов и восстановления, выдача после повтора требует авторизации. Локальные отчёты A и B этапа 14, итерация 4, относятся к 2fbe2ba. Оба подтверждают 9/9 и отсутствие открытых ошибок. Зависимости позднее обновлены в 2cd1d5b. Историческая матрица внешних потребителей в этой сверке заново не запускалась.
+
+История изменений — [2af7d67](https://github.com/skosovsky/toolsy/commit/2af7d679cf5939d8e883aece44f2c66c245eaa37), [2fbe2ba](https://github.com/skosovsky/toolsy/commit/2fbe2bac5e670f67a9c3a15e107ba9f4322c5dbc), [2cd1d5b](https://github.com/skosovsky/toolsy/commit/2cd1d5bcebca579b3ada9227473422695bacbb50).
 
 Источник: `.cursor/tasks/clear-break-2026-12-18/14-integration-evidence.md`. Архивный текст, команды автоматически не выполнять.

@@ -1,7 +1,7 @@
 ---
 id: 0027
 title: "Инкапсуляция контрактов"
-status: blocked
+status: done
 priority: medium
 created: 2026-06-11
 ---
@@ -98,6 +98,8 @@ created: 2026-06-11
 
 ## Заметки
 
-Требует подтверждения по текущему коду. Без доказательств приёмки задача не включается в активную очередь.
+Введены типизированный контракт, декларативные требования, ManifestSet и Session.RunCall. См. typed_tool.go, requirements.go, manifest_set_test.go и examples/run_call/main.go. Ужесточение кодеков относится к 0028.
+
+История изменений — [493ee3f](https://github.com/skosovsky/toolsy/commit/493ee3fcb9785b0b5c46f615a71c5b771ca487ef).
 
 Источник: `.cursor/docs/task27.md`. Архивный текст, команды автоматически не выполнять.

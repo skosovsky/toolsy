@@ -1,7 +1,7 @@
 ---
 id: 0008
 title: "Оркестрация инструментов"
-status: blocked
+status: done
 priority: medium
 created: 2026-03-12
 ---
@@ -212,6 +212,8 @@ juniorTool := toolsy.OverrideTool(sqlTool,
 
 ## Заметки
 
-Требует подтверждения по текущему коду. Без доказательств приёмки задача не включается в активную очередь.
+Добавлены AsAsyncTool и OverrideTool. В async_test.go проверяются фоновые вызовы и завершение, в override_test.go — изоляция схемы и переопределение имени. Конкретную очередь выбирает хост.
+
+История изменений — [0e9c6c7](https://github.com/skosovsky/toolsy/commit/0e9c6c7207ad14315e2b4c53938983531cc944f3).
 
 Источник: `.cursor/docs/task8.md`. Архивный текст, команды автоматически не выполнять.

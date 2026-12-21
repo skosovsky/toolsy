@@ -1,7 +1,7 @@
 ---
 id: 0025
 title: "Карта этапов разработки"
-status: blocked
+status: done
 priority: medium
 created: 2026-06-05
 ---
@@ -70,6 +70,8 @@ Code review items closed in the same release branch:
 
 ## Заметки
 
-Требует подтверждения по текущему коду. Без доказательств приёмки задача не включается в активную очередь.
+Это карта этапа 0027, а не отдельный выпуск v1.0. Реализованы ManifestSet, кодеки снимков и examples/run_call/main.go. Актуальные пояснения в docs/migration-task28.md и docs/adr/adr-task28-hardening.md. Внешние продолжения в исходном тексте вынесены за рамки проекта.
+
+История изменений — [493ee3f](https://github.com/skosovsky/toolsy/commit/493ee3fcb9785b0b5c46f615a71c5b771ca487ef), [1d03d49](https://github.com/skosovsky/toolsy/commit/1d03d49464c9586a14174cb78803f033322980d7).
 
 Источник: `.cursor/docs/task25.md`. Архивный текст, команды автоматически не выполнять.

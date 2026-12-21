@@ -1,7 +1,7 @@
 ---
 id: 0014
 title: "Смена контрактов ядра"
-status: blocked
+status: done
 priority: medium
 created: 2026-03-25
 ---
@@ -353,6 +353,8 @@ var ErrSuspend = errors.New("execution suspended: waiting for external input")
 
 ## Заметки
 
-Требует подтверждения по текущему коду. Без доказательств приёмки задача не включается в активную очередь.
+Рефакторинг разделил учёт вызовов, данные Chunk, runtime credentials и проверку SQL. Последующие изменения заменили ErrSuspend новой моделью управления. См. internal/sqlutil/select_subset.go, toolkits/human/human_test.go и control.go.
+
+История изменений — [f5c489b](https://github.com/skosovsky/toolsy/commit/f5c489bb13d73ff9d41328c1c4b49b35b72ad60f), [3612254](https://github.com/skosovsky/toolsy/commit/3612254663de3e871005fcf9a4e3a652e983f3d5), [645c164](https://github.com/skosovsky/toolsy/commit/645c1641adea22956c64cfa745b6d98144caf8ce).
 
 Источник: `.cursor/docs/task14.md`. Архивный текст, команды автоматически не выполнять.

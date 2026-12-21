@@ -1,7 +1,7 @@
 ---
 id: 0029
 title: "Доменные наборы инструментов"
-status: blocked
+status: done
 priority: medium
 created: 2026-06-14
 ---
@@ -126,6 +126,8 @@ created: 2026-06-14
 
 ## Заметки
 
-Требует подтверждения по текущему коду. Без доказательств приёмки задача не включается в активную очередь.
+В toolkits/timetool есть ComputeCurrent, транспорт вынесен в toolkits/httptool/transport.go, поиск работает с Document и DocumentRetriever из toolkits/rag/document.go. В архиве отмечены все пять критериев.
+
+История изменений — [471391c](https://github.com/skosovsky/toolsy/commit/471391c8f7790340bede8e49865f29deaf677dd3).
 
 Источник: `.cursor/docs/task29.md`. Архивный текст, команды автоматически не выполнять.
