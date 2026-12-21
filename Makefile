@@ -1,4 +1,6 @@
 export GOWORK := off
+export PATH := $(CURDIR)/.tools/bin:$(CURDIR)/.tools/go/bin:$(PATH)
+.DEFAULT_GOAL := test
 MANIFESTS := $(shell find . -type d \( -name '.*' ! -name '.' -o -name vendor \) -prune -o -type f -name go.mod -print || echo DISCOVERY_FAILED)
 ifneq ($(filter DISCOVERY_FAILED,$(MANIFESTS)),)
 $(error module discovery failed)
@@ -28,6 +30,7 @@ test test-integration test-e2e test-live cover bench fuzz:
 	done
 
 VULN_DB := https://vuln.go.dev
+## make vuln               Scan dependencies with govulncheck
 vuln:
 	@info=$$(govulncheck -db "$(VULN_DB)" -version) || exit $$?; \
 	printf '%s\n' "$$info"; \
@@ -39,6 +42,7 @@ vuln:
 	done
 
 # Check formatting and lint without modifying files.
+## make lint               Check formatting and lint
 lint:
 	@golangci-lint config verify
 	@for module in $(MODULES); do \
@@ -47,6 +51,7 @@ lint:
 	done
 
 # Apply Go fixes, formatting and automatic lint fixes.
+## make fix                Apply Go and linter fixes in place
 fix:
 	@for module in $(MODULES); do \
 		printf '\n[fix] %s\n' "$$module"; \
@@ -54,28 +59,57 @@ fix:
 	done
 
 # List all discovered modules used by tests and releases.
+## make modules            List modules
 modules:
 	@printf '%s\n' $(MODULES)
 
 # Prepare and publish the next patch release after confirmation.
+## make release-patch      Prepare patch release and confirm publication
 release-patch:
 	@./scripts/release.sh patch '$(RELEASE_SOURCE)'
 
 # Prepare a breaking release; v2+ requires an import-path migration.
+## make release            Prepare breaking release and confirm publication
 release:
 	@./scripts/release.sh break '$(RELEASE_SOURCE)'
 
 # Inspect the saved release and remote refs.
+## make release-inspect    Inspect release state
 release-inspect:
 	@./scripts/release.sh inspect
 
 # Resume the saved release without changing its version or candidate.
+## make release-resume     Resume the saved release
 release-resume:
 	@./scripts/release.sh resume
 
 # Archive a successfully published and verified release.
+## make release-finish     Archive verified release
 release-finish:
 	@./scripts/release.sh finish
 
+## make release-abandon    Abandon an unpublished candidate
 release-abandon:
 	@./scripts/release.sh abandon
+
+.PHONY: setup build vet fmt check help
+## make setup              Install pinned tools and module dependencies
+setup:
+	@bash scripts/setup.sh
+
+## make build              Compile every module
+## make vet                Run go vet
+## make fmt                Format Go sources in place
+build vet fmt:
+	@for module in $(MODULES); do \
+		printf '\n[%s] %s\n' "$@" "$$module"; \
+		(cd "$$module" && go $@ ./...) || exit $$?; \
+		if [ "$@" = fmt ]; then (cd "$$module" && golangci-lint fmt) || exit $$?; fi; \
+	done
+
+## make check              Run build, vet, lint and race tests
+check: build vet lint test
+
+## make help               List commands
+help:
+	@awk '/^## / {sub(/^## /,""); print}' Makefile
