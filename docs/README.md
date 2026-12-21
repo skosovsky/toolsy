@@ -2,7 +2,7 @@
 
 - [Быстрый старт](../README.md), [команды](../AGENTS.md), [архитектура](architecture.md), [профили проверок](verification.md).
 - [Решения](decisions/0001-module-checks.md), [ранний ADR Task28](adr/adr-task28-hardening.md). Следующий ADR оформляйте в `docs/decisions/NNNN-name.md` с контекстом, решением и последствиями.
-- [Задачи](tasks/), [аудит окружения](ai-native-audit.md), [порядок выпуска](release/runbook.md), [изменения v0.22.0](releases/v0.22.0/NOTICE.md).
+- [Задачи](tasks/), [аудит окружения](ai-native-audit.md), [порядок выпуска](release/runbook.md), [изменения v0.22.1](releases/v0.22.1/NOTICE.md), [изменения v0.22.0](releases/v0.22.0/NOTICE.md).
 
 ## Как вести задачу
 

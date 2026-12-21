@@ -1,6 +1,14 @@
 # Changelog
 
-## Unreleased
+## v0.22.1
+
+[Development setup, checks and documentation](docs/releases/v0.22.1/NOTICE.md).
+
+## v0.22.0
+
+[Updated integration and HTML conversion dependencies](docs/releases/v0.22.0/NOTICE.md).
+
+## v0.21.0
 
 See the [v0.21.0 migration notice](docs/releases/v0.21.0/NOTICE.md).
 An empty or nil tool selection in `Registry.View` or `Registry.Subset` exposes
