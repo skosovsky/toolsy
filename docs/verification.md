@@ -6,6 +6,11 @@ GOWORK=off. The release matrix is documented in the [runbook](release/runbook.md
 
 | Command | Scope |
 |---|---|
+| `make help` | List supported commands. |
+| `make setup` | Install pinned tools and download dependencies for all modules. |
+| `make build`, `make vet` | Build without retaining binaries, then run static checks. |
+| `make fmt` | Format sources using Go and the configured formatters. |
+| `make check` | Run build, vet, lint and test. Integration and e2e are separate CI steps. |
 | `make modules` | List all discovered development modules. |
 | `make test` | Fresh ordinary race tests across all modules. |
 | `make test-integration` | Files with integration build tag; execute TestIntegration… functions only. |
@@ -38,7 +43,7 @@ GOWORK=off go test -race -tags=e2e -run '^TestE2E' ./...
 ```
 
 Recipes use tools from PATH and explicitly propagate command failures.
-CI runs lint, fresh unit tests, integration and e2e sequentially.
+CI runs make setup, make check, integration and e2e sequentially.
 Make checks the scanner version and database timestamp. Make checks the number of top-level starts and completions against the
 inventory, including same-named tests in separate packages. Any failure event
 fails the target even if TestMain exits successfully. The report keeps the
@@ -144,7 +149,7 @@ package. Release e2e tests use disposable source and bare repositories; artifact
 tests resolve all modules through a temporary file proxy without development
 replacements. They never publish to the production remote.
 
-CI pins Go 1.27.5 and golangci-lint 2.16.0. Local commands use tools from PATH.
+CI uses Go 1.27.5. The setup script pins golangci-lint 2.16.0 and govulncheck 1.11.0. Make searches .tools/bin and .tools/go/bin before PATH.
 The full release matrix also runs live tests, vulnerability checks, coverage,
 fuzz campaigns and benchmarks. Account for any costs on each distinct tree.
 Historical reports retain their original commands and receipts.
