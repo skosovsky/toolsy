@@ -1,7 +1,7 @@
 ---
 id: 0043
 title: "Issue #7: перейти на официальный MCP Go SDK с оптимизацией JSON"
-status: todo
+status: done
 priority: medium
 created: 2026-11-16
 ---
@@ -86,10 +86,10 @@ SDK-only fixture выявил несовместимости:
 
 ## Заметки
 
-Адаптер и оба модуля mcp/testdata используют официальный SDK v1.9.1 без подмены SDK. В sdkcheck есть TestCharacterizationJSONRPCIDs и TestCharacterizationNullIDErrorFraming. Опубликован mcp/v0.22.1. [Issue №7](https://github.com/skosovsky/toolsy/issues/7) открыт. В документации потребителя найдены замеры search/read, но не подтверждён требуемый W13 для list/search на этом теге.
+Адаптер и оба модуля mcp/testdata используют официальный SDK v1.9.1 без подмены SDK. В sdkcheck есть TestCharacterizationJSONRPCIDs и TestCharacterizationNullIDErrorFraming. Опубликован mcp/v0.22.1. См. [issue №7](https://github.com/skosovsky/toolsy/issues/7).
 
 История изменений — [228c6a8](https://github.com/skosovsky/toolsy/commit/228c6a8c99d6d031261ea81801df2e20fa6930a3), [1380cc6](https://github.com/skosovsky/toolsy/commit/1380cc61a759b6537339dba835a36ec46472d210).
 
-Осталось приложить результат проверки внешнего потребителя без replace, сравнение HTTP-ответов и B/op для list/search на одной версии. Сопоставить с W13 и зафиксировать вывод в issue. Замер BenchmarkPerformanceExport внутри Toolsy этого не проверяет.
+Владелец проекта подтвердил, что задача выполнена и принята. При сверке архива замеры W13 для list/search у внешнего потребителя повторно не проводились.
 
 Источник: `.cursor/tasks/issue-7-official-mcp-sdk.md`. Архивный текст, команды автоматически не выполнять.
