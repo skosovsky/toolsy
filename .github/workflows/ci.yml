@@ -33,13 +33,20 @@ jobs:
       - name: Docker sandbox prerequisites
         run: |
           docker info
-          pull_runtime() {
+          pull_once() {
             # Docker cannot store two platforms under the same pinned digest.
             if arch=$(docker image inspect --format '{{.Architecture}}' "$1" 2>/dev/null); then
               docker pull --platform "linux/$arch" "$1"
             else
               docker pull "$1"
             fi
+          }
+          pull_runtime() {
+            for delay in 2 5 10; do
+              pull_once "$1" && return 0
+              sleep "$delay"
+            done
+            pull_once "$1"
           }
           pull_runtime bash@sha256:49b882089531d6457c176fd8b0268c732b45a9312a76fe0a28901867edfceee0 # bash:5.2
           pull_runtime node@sha256:83d923b3c7447fd998cbada9d918d67f64efc7375a104f4ce681f0e8cd496400 # node:22-alpine
