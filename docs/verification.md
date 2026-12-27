@@ -165,6 +165,7 @@ env, secret and variable files. It runs only .github/workflows/ci.yml with
 catthehacker/ubuntu:act-latest on native linux/arm64 or linux/amd64. Pull that image before the
 first run. Record its Docker image ID. The runner needs network access for
 actions, public modules and six sandbox images, plus a local Docker socket.
+The runner uses Docker --init to reap orphaned guest processes during host tests.
 Use a disposable Docker host with no production credentials.
 Require three completed check jobs (PR targeting main, push to main, push to
 v0.0.0-local). There is no matrix. Verify step output even on exit zero.

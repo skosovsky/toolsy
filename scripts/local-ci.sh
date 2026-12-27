@@ -39,7 +39,7 @@ for fixture in pr main tag; do
         act "$event" -W .github/workflows/ci.yml -e "$tmp/event.json" \
         --env-file /dev/null --secret-file /dev/null --var-file /dev/null \
         -P ubuntu-latest=catthehacker/ubuntu:act-latest --container-architecture "$platform" \
-        --pull=false 2>&1 | tee "$tmp/job.log" || code=$?
+        --container-options=--init --pull=false 2>&1 | tee "$tmp/job.log" || code=$?
     if ((code == 0)) && ! grep -Fq 'Job succeeded' "$tmp/job.log"; then
         echo "No completed check job for $fixture" >&2
         code=1
