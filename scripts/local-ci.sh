@@ -11,12 +11,13 @@ unsigned_git() {
 }
 sha=$(unsigned_git rev-parse HEAD)
 tmp=$(mktemp -d)
+tmp=$(cd "$tmp" && pwd -P)
 trap 'rm -rf "$tmp"' EXIT
 unsigned_git clone -q --no-local . "$tmp/source"
 cd "$tmp/source"
 unsigned_git checkout -q --detach "$sha"
 unsigned_git remote set-url origin https://github.com/skosovsky/toolsy.git
-mkdir "$tmp/home"
+mkdir "$tmp/home" "$tmp/integration"
 case "$(docker info --format '{{.Architecture}}')" in
     aarch64|arm64) platform=linux/arm64 ;;
     amd64|x86_64) platform=linux/amd64 ;;
@@ -39,7 +40,9 @@ for fixture in pr main tag; do
         act "$event" -W .github/workflows/ci.yml -e "$tmp/event.json" \
         --env-file /dev/null --secret-file /dev/null --var-file /dev/null \
         -P ubuntu-latest=catthehacker/ubuntu:act-latest --container-architecture "$platform" \
-        --container-options=--init --pull=false 2>&1 | tee "$tmp/job.log" || code=$?
+        --env "TOOLSY_ACT_TMP=$tmp/integration" \
+        --container-options "--init -v $tmp/integration:$tmp/integration" \
+        --pull=false 2>&1 | tee "$tmp/job.log" || code=$?
     if ((code == 0)) && ! grep -Fq 'Job succeeded' "$tmp/job.log"; then
         echo "No completed check job for $fixture" >&2
         code=1

@@ -177,3 +177,10 @@ where applicable. The minimum peer pins live in scripts/check-published.py.
 The current pins come from each module manifest. The script rejects MVS
 drift and replacements. Development and release candidate checks continue
 to use the module discovery and archive preparation described in the runbook.
+
+Run one local CI invocation per daemon. Concurrent act jobs can share a
+container name. The runner mounts a new integration temp directory at the
+same absolute path on both sides of the Docker socket. Ensure Docker Desktop
+can share the system temp directory. For each sandbox image the workflow
+pulls its pinned digest for the cached architecture, or the native platform
+on first use. All six pulls and the execution tests remain mandatory.
