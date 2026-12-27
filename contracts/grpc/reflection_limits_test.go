@@ -388,6 +388,15 @@ func TestReflectMethodOptions(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	var decoded descriptorpb.FileDescriptorProto
+	if err := proto.Unmarshal(raw, &decoded); err != nil {
+		t.Fatal(err)
+	}
+	ext := annotations.E_Http.TypeDescriptor()
+	if ext.FullName() != "google.api.http" || ext.Number() != 72295728 ||
+		!proto.Equal(decoded.GetService()[0].GetMethod()[0].GetOptions(), options) {
+		t.Fatal("HTTP binding changed during descriptor round trip")
+	}
 	server.blobs = [][]byte{raw}
 	// Act.
 	tools, err := Reflect(t.Context(), cc, Options{})
@@ -404,5 +413,32 @@ func TestReflectMethodOptions(t *testing.T) {
 	// Assert.
 	if err != nil || server.calls.Load() != 1 || string(reply) != `{"largeCount":"7"}` {
 		t.Fatalf("rpc: %s %v", reply, err)
+	}
+}
+
+func TestUnaryStatusAndCancellation(t *testing.T) {
+	// Arrange.
+	server, cc := newDiscoveryFixture(t, []string{"fixture.Service"})
+	method := fixture(t, false, false).Services().Get(0).Methods().Get(0)
+	missing := protodesc.ToFileDescriptorProto(fixture(t, false, false))
+	missing.Service[0].Method[0].Name = proto.String("Missing")
+	file, err := protodesc.NewFile(missing, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	yield := func(toolsy.Chunk) error {
+		t.Fatal("unexpected success")
+		return nil
+	}
+
+	// Act.
+	unknown := invokeRPC(t.Context(), cc, file.Services().Get(0).Methods().Get(0), []byte("{}"), &Options{}, yield)
+	stopped := invokeRPC(ctx, cc, method, []byte("{}"), &Options{}, yield)
+
+	// Assert.
+	if status.Code(unknown) != codes.Unimplemented || status.Code(stopped) != codes.Canceled || server.calls.Load() != 0 {
+		t.Fatalf("unknown=%v stopped=%v calls=%d", unknown, stopped, server.calls.Load())
 	}
 }
