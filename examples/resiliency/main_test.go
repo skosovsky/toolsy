@@ -72,3 +72,57 @@ func assertRoutePayload(t *testing.T, chunks []toolsy.Chunk, want httpGetResult)
 		t.Fatalf("result changed: %+v", result)
 	}
 }
+
+type transientGet struct {
+	calls  int
+	cancel context.CancelFunc
+}
+
+func (*transientGet) Manifest() toolsy.ToolManifest { return toolsy.ToolManifest{} }
+
+func (g *transientGet) Execute(
+	_ context.Context,
+	_ *toolsy.RunEnv,
+	_ toolsy.ToolInput,
+	yield func(toolsy.Chunk) error,
+) error {
+	g.calls++
+	if g.calls == 1 {
+		if g.cancel != nil {
+			g.cancel()
+		}
+		return context.DeadlineExceeded
+	}
+	return yield(
+		toolsy.Chunk{
+			Event:    toolsy.EventResult,
+			MimeType: toolsy.MimeTypeJSON,
+			Data:     []byte(`{"status":200,"body":"ok"}`),
+		},
+	)
+}
+
+func TestRetryBoundary(t *testing.T) {
+	for _, stop := range []bool{false, true} {
+		// Arrange.
+		ctx, cancel := context.WithCancel(t.Context())
+		get := &transientGet{}
+		if stop {
+			get.cancel = cancel
+		}
+		handler := buildReliableExecutor(get)
+
+		// Act.
+		result, err := handler(routery.NewRouteCall(ctx, execReq{Env: toolsy.NewRunEnv(nil)}))
+		cancel()
+
+		// Assert.
+		if stop {
+			if !errors.Is(err, context.Canceled) || result.HasPayload || get.calls != 1 {
+				t.Fatalf("canceled: calls=%d result=%+v err=%v", get.calls, result, err)
+			}
+		} else if err != nil || get.calls != 2 || !result.HasPayload || result.Payload.Status != 200 {
+			t.Fatalf("retry: calls=%d result=%+v err=%v", get.calls, result, err)
+		}
+	}
+}

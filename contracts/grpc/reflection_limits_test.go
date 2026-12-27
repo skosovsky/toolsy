@@ -389,7 +389,7 @@ func TestReflectMethodOptions(t *testing.T) {
 		t.Fatal(err)
 	}
 	var decoded descriptorpb.FileDescriptorProto
-	if err := proto.Unmarshal(raw, &decoded); err != nil {
+	if err = proto.Unmarshal(raw, &decoded); err != nil {
 		t.Fatal(err)
 	}
 	ext := annotations.E_Http.TypeDescriptor()
@@ -421,7 +421,7 @@ func TestUnaryStatusAndCancellation(t *testing.T) {
 	server, cc := newDiscoveryFixture(t, []string{"fixture.Service"})
 	method := fixture(t, false, false).Services().Get(0).Methods().Get(0)
 	missing := protodesc.ToFileDescriptorProto(fixture(t, false, false))
-	missing.Service[0].Method[0].Name = proto.String("Missing")
+	missing.Service[0].Method[0].Name = new("Missing")
 	file, err := protodesc.NewFile(missing, nil)
 	if err != nil {
 		t.Fatal(err)
@@ -438,7 +438,8 @@ func TestUnaryStatusAndCancellation(t *testing.T) {
 	stopped := invokeRPC(ctx, cc, method, []byte("{}"), &Options{}, yield)
 
 	// Assert.
-	if status.Code(unknown) != codes.Unimplemented || status.Code(stopped) != codes.Canceled || server.calls.Load() != 0 {
+	if status.Code(unknown) != codes.Unimplemented || status.Code(stopped) != codes.Canceled ||
+		server.calls.Load() != 0 {
 		t.Fatalf("unknown=%v stopped=%v calls=%d", unknown, stopped, server.calls.Load())
 	}
 }

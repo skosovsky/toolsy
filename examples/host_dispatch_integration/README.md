@@ -28,9 +28,9 @@ JSON into a host-issued intent; host policy/subject/scope never comes from model
 text. `ModelPart` receives only the filtered model projection. `GuardDecision`
 preserves canonical fault/deny/correction without scheduling retries.
 
-Use prompty v0.17.3, flowy v0.14.3 and guardy v0.14.3 here. The separate
-resiliency example uses routery v0.7.3. No published integration/toolsy
-module was available for these three libraries at the time of testing.
+Use prompty v0.18.3, flowy v0.16.1 and guardy v0.16.1 here. Run
+`make check-published` at the repository root for both dependency sets.
+The [resiliency example](../resiliency/) uses routery v0.8.1.
 These are local contract fixtures. Prompty owns projection, whole-batch
 admission and stopping, Flowy owns Activity, and Guardy owns sanitization
 and validation. The application owns each grant and business transaction.

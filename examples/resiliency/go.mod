@@ -3,7 +3,7 @@ module github.com/skosovsky/toolsy/examples/resiliency
 go 1.27.5
 
 require (
-	github.com/skosovsky/routery v0.7.3
+	github.com/skosovsky/routery v0.8.1
 	github.com/skosovsky/toolsy v0.0.0
 	github.com/skosovsky/toolsy/toolkits/httptool v0.0.0
 )

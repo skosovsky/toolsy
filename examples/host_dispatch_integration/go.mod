@@ -3,9 +3,9 @@ module github.com/skosovsky/toolsy/examples/host_dispatch_integration
 go 1.27.5
 
 require (
-	github.com/skosovsky/flowy v0.15.1
-	github.com/skosovsky/guardy v0.15.0
-	github.com/skosovsky/prompty v0.18.0
+	github.com/skosovsky/flowy v0.16.1
+	github.com/skosovsky/guardy v0.16.1
+	github.com/skosovsky/prompty v0.18.3
 	github.com/skosovsky/toolsy v0.20.9
 )
 
