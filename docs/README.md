@@ -130,3 +130,5 @@ consumer builds. Applications do not need to install them.
 Repository operations: [verification](verification.md), [release runbook](release/runbook.md).
 
 - [MCP SDK auth composition contract](mcp-sdk-auth-contract.md) — SDK OAuth/bearer owners, identity lifecycle and PKG-01–PKG-08.
+
+- [История проектирования и приёмки](history/README.md)
