@@ -205,3 +205,19 @@ func TestNewTimeoutErrorFrom_PreservesDeadlineChain(t *testing.T) {
 	require.Equal(t, CodeTimeout, te.Code)
 	require.True(t, te.Retryable)
 }
+
+func TestWrapJSONParseErrorPreservesNil(t *testing.T) {
+	// Arrange.
+	cause := errors.New("malformed input")
+
+	// Act.
+	absent := wrapJSONParseError(nil)
+	wrapped := wrapJSONParseError(cause)
+
+	// Assert.
+	require.NoError(t, absent)
+	require.ErrorIs(t, wrapped, cause)
+	toolErr, ok := AsToolError(wrapped)
+	require.True(t, ok)
+	assert.Equal(t, CodeSchemaInvalid, toolErr.Code)
+}

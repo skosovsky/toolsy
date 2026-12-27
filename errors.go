@@ -419,6 +419,9 @@ func clientCorrectable(err error) bool {
 }
 
 func wrapJSONParseError(err error) error {
+	if err == nil {
+		return nil
+	}
 	return NewJSONParseError(err)
 }
 
