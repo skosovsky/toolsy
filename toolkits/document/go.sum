@@ -8,6 +8,10 @@ github.com/ledongthuc/pdf v0.0.0-20261209143936-5d80f2d4399e h1:nXvnmJNcm60iz4em
 github.com/ledongthuc/pdf v0.0.0-20261209143936-5d80f2d4399e/go.mod h1:GW53H3KZb8WPKruA/spT54n8bX+OsxTseeOomsB3/GU=
 github.com/santhosh-tekuri/jsonschema/v6 v6.0.3 h1:1EYB5IzjZawrrnELUi78f9fPu57HuXjmddZPjrls/28=
 github.com/santhosh-tekuri/jsonschema/v6 v6.0.3/go.mod h1:JXeL+ps8p7/KNMjDQk3TCwPpBy0wYklyWTfbkIzdIFU=
+github.com/skosovsky/toolsy v0.22.4 h1:UYMdeu661PVSDf8NjkPIKK/hANA7/JpSpaZxg+w9kJg=
+github.com/skosovsky/toolsy v0.22.4/go.mod h1:IYRe8wAYNVbzrsCdfyFlHAgglV15H1MXvb4zF2z9EE4=
+github.com/skosovsky/toolsy/toolkits/httptool v0.22.4 h1:0pFeTuxPfZlyI6Rx2suVtE0zcMn3ZUILTABz6lfQvSo=
+github.com/skosovsky/toolsy/toolkits/httptool v0.22.4/go.mod h1:QIH8jNsOLrKNUGigZJqq8pjd7dF6M6nC3Wd/haY47NY=
 github.com/stretchr/testify v1.12.1 h1:EuwCh5fleGS7H32xRwO3wRGT7DxrDhLAT6FF8MpWDWE=
 github.com/stretchr/testify v1.12.1/go.mod h1:MDEgiDPPsNp5cuIrHPPCyornHKgEVbtFUmoNlxoYthg=
 go.uber.org/goleak v1.3.0 h1:2K3zAYmnTNqV73imy9J1T3WC+gmCePx2hEGkimedGto=

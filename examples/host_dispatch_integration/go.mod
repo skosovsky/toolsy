@@ -6,7 +6,7 @@ require (
 	github.com/skosovsky/flowy v0.16.1
 	github.com/skosovsky/guardy v0.16.1
 	github.com/skosovsky/prompty v0.18.3
-	github.com/skosovsky/toolsy v0.20.9
+	github.com/skosovsky/toolsy v0.22.4
 )
 
 require (
@@ -22,5 +22,3 @@ require (
 	golang.org/x/sys v0.51.0 // indirect
 	golang.org/x/text v0.45.0 // indirect
 )
-
-replace github.com/skosovsky/toolsy => ../..
