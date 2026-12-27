@@ -74,3 +74,5 @@ unchanged remote main and absence of every proposed tag, then archives the
 attempt. Correct the source and start again. A push attempt disables abandon.
 After complete delivery, make release-finish verifies every ref and source
 ancestry again before archiving. Older records require their original tooling.
+
+Before source acceptance run [local CI](../verification.md#local-ci-for-committed-head) on the same commit. Require all three check jobs including make check-published. GitHub CI stays disabled. Record workflow state before and after delivery. Retain all source and candidate gates above.

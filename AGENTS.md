@@ -53,3 +53,5 @@ Go 1.27.5, CGO, C-компилятор, Git, Make, Bash, Python 3.10+. Наст�
 - Менять публичный API без задачи и согласованного контракта.
 - Удалять или ослаблять тесты ради зелёной сборки, заменять зависимости путями к соседним проектам.
 - Перезаписывать чужие изменения, переписывать историю или публиковать без разрешения.
+
+Run `make ci-local` on committed HEAD and `make check-published` for the dependency comparison. See [local CI](docs/verification.md#local-ci-for-committed-head).

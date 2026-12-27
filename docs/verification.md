@@ -155,3 +155,24 @@ fuzz campaigns and benchmarks. Account for any costs on each distinct tree.
 Historical reports retain their original commands and receipts.
 
 Infrastructure reference: ragy commit `7baab34bdde64f1f6b1b99e89ab66d0b072fc6c5`.
+
+## Local CI for committed HEAD
+
+Use a clean main checkout with Docker (Linux containers), act 0.2.97, Bash,
+Python 3.10+ and Go 1.27.5. Run `make setup`, then `make ci-local`.
+The target clones HEAD without ignored files and uses an empty home and empty
+env, secret and variable files. It runs only .github/workflows/ci.yml with
+catthehacker/ubuntu:act-latest on linux/amd64. Pull that image before the
+first run. Record its Docker image ID. The runner needs network access for
+actions, public modules and six sandbox images, plus a local Docker socket.
+Use a disposable Docker host with no production credentials.
+Require three completed check jobs (PR targeting main, push to main, push to
+v0.0.0-local). There is no matrix. Verify step output even on exit zero.
+No tag is created. Keep GitHub workflow 252220638 disabled.
+
+Run `make check-published` separately to exercise six temporary Go modules
+outside the workspace. Each uses published Toolsy v0.22.2, including httptool
+where applicable. The minimum peer pins live in scripts/check-published.py.
+The current pins come from each module manifest. The script rejects MVS
+drift and replacements. Development and release candidate checks continue
+to use the module discovery and archive preparation described in the runbook.

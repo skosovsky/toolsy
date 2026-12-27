@@ -122,3 +122,12 @@ check: build vet lint test
 ## make help               List commands
 help:
 	@awk '/^## / {sub(/^## /,""); print}' Makefile
+
+.PHONY: ci-local check-published
+## make ci-local           Run ci.yml on committed HEAD for PR, main and tag
+ci-local:
+	@bash scripts/local-ci.sh
+
+## make check-published    Test minimum and current peers against released Toolsy
+check-published:
+	@python3 scripts/check-published.py

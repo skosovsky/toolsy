@@ -28,6 +28,8 @@ jobs:
         run: make setup
       - name: Check all modules
         run: make check
+      - name: Published dependency profiles
+        run: make check-published
       - name: Docker sandbox prerequisites
         run: |
           docker info
