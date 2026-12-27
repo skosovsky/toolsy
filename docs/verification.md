@@ -162,7 +162,7 @@ Use a clean main checkout with Docker (Linux containers), act 0.2.97, Bash,
 Python 3.10+ and Go 1.27.5. Run `make setup`, then `make ci-local`.
 The target clones HEAD without ignored files and uses an empty home and empty
 env, secret and variable files. It runs only .github/workflows/ci.yml with
-catthehacker/ubuntu:act-latest on linux/amd64. Pull that image before the
+catthehacker/ubuntu:act-latest on native linux/arm64 or linux/amd64. Pull that image before the
 first run. Record its Docker image ID. The runner needs network access for
 actions, public modules and six sandbox images, plus a local Docker socket.
 Use a disposable Docker host with no production credentials.

@@ -3,7 +3,9 @@
 import json
 import os
 from pathlib import Path
+import re
 import shutil
+import sys
 import subprocess
 import tempfile
 
@@ -48,8 +50,13 @@ def check(module, profile, directory):
         if f"{path} {version}" not in graph.splitlines():
             raise SystemExit(f"{module}: expected {path}@{version}\n{graph}")
         print(profile, path, version, flush=True)
-    tags = ["-tags=integration", "-run=^TestIntegration"] if "host_dispatch" in module else []
-    subprocess.run(["go", "test", "-race", "-count=1", *tags, "./..."], cwd=directory, check=True)
+    suite = "integration" if "host_dispatch" in module else "test"
+    command = [sys.executable, str(ROOT / "scripts/profile.py"), suite]
+    result = subprocess.run(command, cwd=directory, stdout=subprocess.PIPE, text=True)
+    print(result.stdout, end="")
+    result.check_returncode()
+    if not re.search(rf"^{suite} exit=0 executed=[1-9]\d* skipped=0 ", result.stdout, re.M):
+        raise SystemExit(f"{module}: missing or skipped tests")
     if module == "examples/resiliency":
         subprocess.run(["go", "run", "."], cwd=directory, check=True)
 

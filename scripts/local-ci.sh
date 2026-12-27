@@ -17,6 +17,11 @@ cd "$tmp/source"
 unsigned_git checkout -q --detach "$sha"
 unsigned_git remote set-url origin https://github.com/skosovsky/toolsy.git
 mkdir "$tmp/home"
+case "$(docker info --format '{{.Architecture}}')" in
+    aarch64|arm64) platform=linux/arm64 ;;
+    amd64|x86_64) platform=linux/amd64 ;;
+    *) echo "Unsupported Docker architecture" >&2; exit 1 ;;
+esac
 result=0
 for fixture in pr main tag; do
     event=push
@@ -33,8 +38,12 @@ for fixture in pr main tag; do
     env -i PATH="$PATH" HOME="$tmp/home" DOCKER_HOST="${DOCKER_HOST:-unix:///var/run/docker.sock}" \
         act "$event" -W .github/workflows/ci.yml -e "$tmp/event.json" \
         --env-file /dev/null --secret-file /dev/null --var-file /dev/null \
-        -P ubuntu-latest=catthehacker/ubuntu:act-latest --container-architecture linux/amd64 \
-        --pull=false || code=$?
+        -P ubuntu-latest=catthehacker/ubuntu:act-latest --container-architecture "$platform" \
+        --pull=false 2>&1 | tee "$tmp/job.log" || code=$?
+    if ((code == 0)) && ! grep -Fq 'Job succeeded' "$tmp/job.log"; then
+        echo "No completed check job for $fixture" >&2
+        code=1
+    fi
     printf '%s %s exit=%d\n' "$sha" "$fixture" "$code"
     if ((code)); then result=$code; fi
 done
