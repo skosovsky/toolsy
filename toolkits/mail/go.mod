@@ -4,7 +4,7 @@ go 1.27.5
 
 require (
 	github.com/JohannesKaufmann/html-to-markdown/v2 v2.5.3
-	github.com/skosovsky/toolsy v0.0.0
+	github.com/skosovsky/toolsy v0.22.3
 	github.com/stretchr/testify v1.12.1
 )
 
@@ -16,5 +16,3 @@ require (
 	golang.org/x/net v0.65.0 // indirect
 	golang.org/x/text v0.45.0 // indirect
 )
-
-replace github.com/skosovsky/toolsy => ../..
