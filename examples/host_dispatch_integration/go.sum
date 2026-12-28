@@ -24,6 +24,8 @@ github.com/skosovsky/guardy v0.16.1 h1:qq3L9bSQfLOkCcKxABbRU+vnAcDeHc8RleAsUMfLK
 github.com/skosovsky/guardy v0.16.1/go.mod h1:5UN1WBZuqWTulYgpinBiSzyV2P22smHNcd7nyNx+NiA=
 github.com/skosovsky/prompty v0.18.3 h1:WNSpDDJ/9rPTZxblKQwidwdB3Ihr/c8mBeI/9OnuXhI=
 github.com/skosovsky/prompty v0.18.3/go.mod h1:at5rI/FJKtXwHfcY0pIEsMwYYWAVcwtH7r1/VKo8Jyw=
+github.com/skosovsky/toolsy v0.22.5 h1:GNy+Pd1jLaoNJ/a6Ica59fGpSRGkS1fj1PJnPKhXs68=
+github.com/skosovsky/toolsy v0.22.5/go.mod h1:IYRe8wAYNVbzrsCdfyFlHAgglV15H1MXvb4zF2z9EE4=
 github.com/stretchr/testify v1.12.1 h1:EuwCh5fleGS7H32xRwO3wRGT7DxrDhLAT6FF8MpWDWE=
 github.com/stretchr/testify v1.12.1/go.mod h1:MDEgiDPPsNp5cuIrHPPCyornHKgEVbtFUmoNlxoYthg=
 go.uber.org/goleak v1.3.0 h1:2K3zAYmnTNqV73imy9J1T3WC+gmCePx2hEGkimedGto=

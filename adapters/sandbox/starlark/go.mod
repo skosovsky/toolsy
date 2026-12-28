@@ -3,7 +3,7 @@ module github.com/skosovsky/toolsy/adapters/sandbox/starlark
 go 1.27.5
 
 require (
-	github.com/skosovsky/toolsy v0.0.0
+	github.com/skosovsky/toolsy v0.22.5
 	github.com/stretchr/testify v1.12.1
 	go.starlark.net v0.0.0-20261216210017-a2370b75088e
 )
@@ -16,5 +16,3 @@ require (
 	golang.org/x/text v0.45.0 // indirect
 	google.golang.org/protobuf v1.36.12 // indirect
 )
-
-replace github.com/skosovsky/toolsy => ../../..

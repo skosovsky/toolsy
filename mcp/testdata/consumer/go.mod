@@ -4,8 +4,8 @@ go 1.27.5
 
 require (
 	github.com/modelcontextprotocol/go-sdk v1.9.1
-	github.com/skosovsky/toolsy v0.0.0
-	github.com/skosovsky/toolsy/mcp v0.0.0
+	github.com/skosovsky/toolsy v0.22.5
+	github.com/skosovsky/toolsy/mcp v0.22.5
 )
 
 require (
@@ -20,8 +20,3 @@ require (
 	golang.org/x/text v0.45.0 // indirect
 	golang.org/x/time v0.16.0 // indirect
 )
-
-// Local source replacements test the unpublished candidate without go.work.
-replace github.com/skosovsky/toolsy => ../../../
-
-replace github.com/skosovsky/toolsy/mcp => ../../

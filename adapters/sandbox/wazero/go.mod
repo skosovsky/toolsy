@@ -3,7 +3,7 @@ module github.com/skosovsky/toolsy/adapters/sandbox/wazero
 go 1.27.5
 
 require (
-	github.com/skosovsky/toolsy v0.0.0
+	github.com/skosovsky/toolsy v0.22.5
 	github.com/stretchr/testify v1.12.1
 	github.com/tetratelabs/wazero v1.12.0
 )
@@ -15,5 +15,3 @@ require (
 	golang.org/x/sys v0.51.0 // indirect
 	golang.org/x/text v0.45.0 // indirect
 )
-
-replace github.com/skosovsky/toolsy => ../../..
