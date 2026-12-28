@@ -286,9 +286,15 @@ receipt() {
   printf '%s\n' "$source" "$(get candidate)" "$version" "$kind" "$remote"
   get modules
   get module-paths
+  if [[ ${TOOLSY_DEV_NO_CGROUPS:-0} == 1 ]]; then
+    printf '%s\n' 'docker-profile: allow-no-cgroups'
+  fi
 }
 gate() {
   local expected
+  if [[ ${TOOLSY_DEV_NO_CGROUPS:-0} == 1 ]]; then
+    echo 'Docker verification permits trusted fixtures without cgroup limits when the driver is none.'
+  fi
   expected=$(receipt)
   if [[ ! -e "$active/verified" ]]; then
     (cd "$checkout" && python3 "$repo/scripts/graph.py" "$active" "$version" verify)

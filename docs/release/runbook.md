@@ -12,6 +12,26 @@ SSH spelling maps to HTTPS in memory. Local bare paths are for tests only.
 The URL must not double as a configured remote name in either checkout.
 Rewrites, multiple destinations and changes during recovery block delivery.
 
+## Local Docker without cgroups
+
+Strict verification is the default. On a disposable Linux development host
+with Docker reporting `CgroupDriver=none`, a maintainer may explicitly export
+`TOOLSY_DEV_NO_CGROUPS=1` for trusted fixtures before source acceptance.
+Use the same value for candidate verification, retries, resume and finish.
+The verification receipt records `docker-profile: allow-no-cgroups` in this
+mode. Changing the setting invalidates reuse of that receipt.
+
+Run the complete test inventory through act. For a local runner, execute the
+acceptance commands below inside a self-hosted act job. The release script
+requires an interactive terminal to publish. After a verified noninteractive
+run stops at that prompt, review the logs and use `make release-resume`
+interactively with the same environment.
+
+Both image sets, lifecycle, strict refusal and the other isolation assertions
+remain mandatory. Record in the release evidence that memory, swap, CPU and
+PID enforcement were not measured on a driverless daemon. Production callers
+still require all bounds by default. Never use this mode with untrusted code.
+
 ## Source acceptance
 
 Store logs outside the checkout. Run the following commands in order on the

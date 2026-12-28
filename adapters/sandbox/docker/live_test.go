@@ -4,13 +4,34 @@ package docker
 
 import (
 	"context"
+	"os"
 	"testing"
 	"time"
 
+	"github.com/moby/moby/client"
 	"github.com/stretchr/testify/require"
 
 	"github.com/skosovsky/toolsy/exectool"
 )
+
+// Only test fixtures read this flag. The library requires an explicit option.
+func integrationOptions(t *testing.T, opts ...Option) ([]Option, bool) {
+	t.Helper()
+	if os.Getenv("TOOLSY_DEV_NO_CGROUPS") != "1" {
+		return opts, false
+	}
+	strict, err := New(opts...)
+	require.NoError(t, err)
+	info, err := strict.client.Info(t.Context(), client.InfoOptions{})
+	require.NoError(t, err)
+	if info.Info.CgroupDriver != "none" {
+		return opts, false
+	}
+	_, err = strict.Run(t.Context(), exectool.RunRequest{Language: "python", Code: "print(1)"})
+	require.ErrorIs(t, err, exectool.ErrSandboxFailure)
+	t.Log("development only: daemon has no cgroups; strict mode refused execution")
+	return append(opts, WithDevelopmentCgroupFallback()), true
+}
 
 // TestIntegrationDockerProfile requires a running local Linux Docker daemon and all
 // six pinned images already installed. Unit assertions do not prove isolation.
@@ -28,7 +49,8 @@ func TestIntegrationDockerProfile(t *testing.T) {
 func verifyProfile(t *testing.T, images map[string]string) {
 	// Arrange.
 	workspace := t.TempDir()
-	sb, err := New(WithWorkspaceRoot(workspace), WithImageMapping(images))
+	opts, development := integrationOptions(t, WithWorkspaceRoot(workspace), WithImageMapping(images))
+	sb, err := New(opts...)
 	require.NoError(t, err)
 	for _, tc := range []struct{ language, code, stdout string }{
 		{"python", "print('python-ok')", "python-ok\n"},
@@ -71,11 +93,15 @@ for _, name in socket.if_nameindex():
         assert not int(open('/sys/class/net/'+name+'/flags').read(),16) & 1, name
 assert not open('/proc/net/route').read().splitlines()[1:]
 assert os.statvfs('/workspace').f_flag & os.ST_RDONLY
-assert open('/sys/fs/cgroup/memory.max').read().strip() == '268435456'
+`
+		if !development {
+			code += `assert open('/sys/fs/cgroup/memory.max').read().strip() == '268435456'
 assert open('/sys/fs/cgroup/memory.swap.max').read().strip() == '0'
 assert open('/sys/fs/cgroup/pids.max').read().strip() == '64'
 assert open('/sys/fs/cgroup/cpu.max').read().strip() == '100000 100000'
-try:
+`
+		}
+		code += `try:
     with open('/tmp/fill','wb') as f:
         for i in range(40):
             f.write(b'x' * (1 << 20))
@@ -95,7 +121,7 @@ print('restrictions-ok')`
 		// Arrange.
 		p := DefaultPolicy()
 		p.OutputBytes = 1024
-		limited, err := New(WithPolicy(p), WithWorkspaceRoot(workspace), WithImageMapping(images))
+		limited, err := New(append(opts, WithPolicy(p))...)
 		require.NoError(t, err)
 		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 		defer cancel()

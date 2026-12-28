@@ -261,3 +261,66 @@ func TestKillFailureRetainsPrimary(t *testing.T) {
 	require.ErrorAs(t, err, &diagnostic)
 	require.ErrorContains(t, diagnostic.Cause, "kill not confirmed")
 }
+
+type developmentClient struct {
+	mockClient
+
+	driver    string
+	noSeccomp bool
+}
+
+func (c *developmentClient) Info(ctx context.Context, opts client.InfoOptions) (client.SystemInfoResult, error) {
+	result, err := c.mockClient.Info(ctx, opts)
+	result.Info.CgroupDriver = c.driver
+	if c.driver != "systemd" {
+		result.Info.MemoryLimit = false
+	}
+	if c.noSeccomp {
+		result.Info.SecurityOptions = nil
+	}
+	return result, err
+}
+
+func TestDevelopmentCgroupFallback(t *testing.T) {
+	for _, tc := range []struct {
+		name, driver            string
+		dev, noSeccomp, allowed bool
+	}{
+		{"strict", "none", false, false, false},
+		{"development", "none", true, false, true},
+		{"seccomp required", "none", true, true, false},
+		{"partial support", "cgroupfs", true, false, false},
+		{"unknown", "", true, false, false},
+		{"capable daemon", "systemd", true, false, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			// Arrange.
+			cli := &developmentClient{driver: tc.driver, noSeccomp: tc.noSeccomp}
+			opts := []Option{WithClient(cli)}
+			if tc.dev {
+				opts = append(opts, WithDevelopmentCgroupFallback())
+			}
+			sb, err := New(opts...)
+			require.NoError(t, err)
+			// Act.
+			_, err = sb.Run(t.Context(), exectool.RunRequest{Language: "python"})
+			// Assert.
+			if !tc.allowed {
+				require.ErrorIs(t, err, exectool.ErrSandboxFailure)
+				require.Nil(t, cli.createdConfig)
+				return
+			}
+			require.NoError(t, err)
+			want := hostConfig(
+				DefaultPolicy(),
+				strings.TrimSuffix(cli.createdHostConfig.Binds[0], ":/workspace:ro"),
+				true,
+			)
+			if tc.driver == "none" {
+				want.Resources = container.Resources{}
+			}
+			require.Equal(t, want, cli.createdHostConfig)
+			require.Equal(t, "65534:65534", cli.createdConfig.User)
+		})
+	}
+}

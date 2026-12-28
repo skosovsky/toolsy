@@ -114,7 +114,8 @@ sys.exit(17)`},
 			observer := &lifecycleClient{Client: native, mode: tc.mode, cancel: cancel}
 			p := DefaultPolicy()
 			p.OutputBytes = 1024
-			sb, e := New(WithWorkspaceRoot(root), WithClient(observer), WithPolicy(p))
+			opts, _ := integrationOptions(t, WithWorkspaceRoot(root), WithClient(observer), WithPolicy(p))
+			sb, e := New(opts...)
 			require.NoError(t, e)
 			// Act.
 			result, e := sb.Run(

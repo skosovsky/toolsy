@@ -365,3 +365,24 @@ func prepareInvalidExport(t *testing.T, repo, mode string) {
 		write(t, filepath.Join(repo, ".gitattributes"), []byte("/fixture.go export-ignore\n"))
 	}
 }
+
+func TestE2EReleaseBindsDockerProfile(t *testing.T) {
+	// Arrange. Retain a verified local candidate without publishing it.
+	f := newReleaseFixture(t)
+	t.Setenv("TOOLSY_DEV_NO_CGROUPS", "1")
+	t.Setenv("TOOLSY_RELEASE_FIXTURE_ANSWER", "n\n")
+	if out, err := f.invoke(t, "patch", f.source); err == nil || !strings.Contains(out, "candidate retained") {
+		t.Fatalf("%v %s", err, out)
+	}
+	// Act. Strict verification must not reuse the development receipt.
+	t.Setenv("TOOLSY_DEV_NO_CGROUPS", "0")
+	t.Setenv("TOOLSY_RELEASE_FIXTURE_ANSWER", "y\n")
+	out, err := f.invoke(t, "resume")
+	// Assert.
+	if err == nil || !strings.Contains(out, "gate receipt mismatch") {
+		t.Fatalf("%v %s", err, out)
+	}
+	if got := command(t, f.repo, nil, "git", "ls-remote", "--refs", f.remote); got != f.initialRefs {
+		t.Fatal("changed profile published refs")
+	}
+}

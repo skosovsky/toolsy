@@ -40,6 +40,7 @@ for fixture in pr main tag; do
         act "$event" -W .github/workflows/ci.yml -e "$tmp/event.json" \
         --env-file /dev/null --secret-file /dev/null --var-file /dev/null \
         -P ubuntu-latest=catthehacker/ubuntu:act-latest --container-architecture "$platform" \
+        --env "TOOLSY_DEV_NO_CGROUPS=${TOOLSY_DEV_NO_CGROUPS:-0}" \
         --env "TOOLSY_ACT_TMP=$tmp/integration" \
         --container-options "--init -v $tmp/integration:$tmp/integration" \
         --pull=false 2>&1 | tee "$tmp/job.log" || code=$?

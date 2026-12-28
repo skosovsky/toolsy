@@ -178,6 +178,14 @@ The current pins come from each module manifest. The script rejects MVS
 drift and replacements. Development and release candidate checks continue
 to use the module discovery and archive preparation described in the runbook.
 
+For trusted fixtures on a disposable development host with no cgroup driver,
+run `TOOLSY_DEV_NO_CGROUPS=1 make ci-local`. On such a host the Docker tests
+first verify strict refusal, then run both image sets and lifecycle checks
+without the four cgroup assertions. All other restrictions remain mandatory.
+The flag only affects test fixtures. A development run cannot certify resource
+limits. For the optional local release procedure, see the
+[release runbook](release/runbook.md#local-docker-without-cgroups).
+
 Run one local CI invocation per daemon. Concurrent act jobs can share a
 container name. The runner mounts a new integration temp directory at the
 same absolute path on both sides of the Docker socket. Ensure Docker Desktop

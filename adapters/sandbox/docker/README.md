@@ -7,7 +7,7 @@ example `/private/tmp` on Docker Desktop). Remote daemons are outside this
 backend's filesystem contract. Injected clients must preserve that contract.
 Images must already exist; image acquisition and image trust belong to the host.
 
-## Mandatory execution profile
+## Default production profile
 
 `DefaultPolicy()` selects 256 MiB memory without swap, one CPU (100000 microseconds
 per 100ms), 64 PIDs, 32 MiB `/tmp`, 32 MiB shared memory, 64 MiB input bytes (including filenames), at most 256 input files, and
@@ -35,6 +35,19 @@ mounts retain their normal semantics; `/tmp` is not the only writable virtual
 mount. Daemon log storage is unrotated to avoid silent transcript loss; live output
 caps terminate offending guests, but this is **not a hard daemon log disk quota**.
 The host owns daemon provisioning, image safety and disk capacity.
+
+## Trusted local development
+
+On a disposable Linux host where Docker explicitly reports `CgroupDriver=none`,
+use `docker.New(docker.WithDevelopmentCgroupFallback())` only for trusted code.
+The guest can exhaust host memory, CPU and process slots. Memory and swap
+limits, including `WithMemoryLimit`, CPU quota and PID limits are omitted on
+that daemon. All other checks and cleanup still apply. A capable daemon keeps
+the full profile. A partially configured cgroup driver still fails closed.
+
+The option applies to one sandbox. The library never reads an environment
+variable to select it. Keep `docker.New()` in production and for generated
+or untrusted code.
 
 ## Result and cleanup contract
 

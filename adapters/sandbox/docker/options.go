@@ -58,14 +58,22 @@ func DefaultPolicy() Policy {
 // Option configures the Docker sandbox.
 type Option func(*options)
 type options struct {
-	runtimes      map[string]Runtime
-	policy        Policy
-	workspaceRoot string
-	client        Client
-	clientSet     bool
+	runtimes            map[string]Runtime
+	policy              Policy
+	workspaceRoot       string
+	client              Client
+	clientSet           bool
+	developmentFallback bool
 }
 
-// WithPolicy selects mandatory enforceable bounds; CPUQuota is microseconds per 100ms period.
+// WithDevelopmentCgroupFallback allows trusted development code on daemons
+// reporting no cgroup driver. Memory, swap, CPU and PID limits then do not
+// apply. Never use it for untrusted code or in production.
+func WithDevelopmentCgroupFallback() Option {
+	return func(o *options) { o.developmentFallback = true }
+}
+
+// WithPolicy selects bounds; CPUQuota is microseconds per 100ms period.
 func WithPolicy(policy Policy) Option { return func(o *options) { o.policy = policy } }
 
 // WithWorkspaceRoot selects a local directory visible at the SAME path to the Docker daemon.
@@ -83,10 +91,10 @@ func WithImageMapping(images map[string]string) Option {
 	}
 }
 
-// WithMemoryLimit selects a mandatory memory bound; nonpositive values are rejected.
+// WithMemoryLimit selects a cgroup memory bound; nonpositive values are rejected.
 func WithMemoryLimit(bytes int64) Option { return func(o *options) { o.policy.MemoryBytes = bytes } }
 
-// WithClient injects a non-nil client. Info must truthfully report mandatory cgroup capabilities;
+// WithClient injects a non-nil client. Info must truthfully report the cgroup driver and capabilities;
 // the client must target a local daemon with access to the workspace paths.
 func WithClient(client Client) Option {
 	return func(o *options) { o.client = client; o.clientSet = true }
@@ -111,7 +119,7 @@ func defaultRuntimes() map[string]Runtime {
 		},
 	}
 }
-func hostConfig(p Policy, workspace string) *container.HostConfig {
+func hostConfig(p Policy, workspace string, enforceCgroups bool) *container.HostConfig {
 	const cpuPeriod = 100000
 	var hc container.HostConfig
 	hc.NetworkMode = "none"
@@ -124,10 +132,12 @@ func hostConfig(p Policy, workspace string) *container.HostConfig {
 		"/tmp": "rw,noexec,nosuid,nodev,size=" + strconv.FormatInt(p.TmpBytes, 10) + ",mode=1777",
 	}
 	hc.LogConfig.Type = "json-file"
-	hc.Memory = p.MemoryBytes
-	hc.MemorySwap = p.MemoryBytes
-	hc.CPUPeriod = cpuPeriod
-	hc.CPUQuota = p.CPUQuota
-	hc.PidsLimit = &p.PIDs
+	if enforceCgroups {
+		hc.Memory = p.MemoryBytes
+		hc.MemorySwap = p.MemoryBytes
+		hc.CPUPeriod = cpuPeriod
+		hc.CPUQuota = p.CPUQuota
+		hc.PidsLimit = &p.PIDs
+	}
 	return &hc
 }
