@@ -16,7 +16,7 @@ MCP clear-break migration авторизована и выполнена, curren
 
 ## Scope и evidence
 
-Прочитано полное `.cursor/docs/task35.md`, текущие prepared boundary, typed/policy/raw/stream builders, registry execution, override/async paths, ResultCache/JSONResultCodec, OperationProfile, MemoryOperationStore, reconciliation port, durable filejournal adapter и соответствующие regression/fault tests. Независимость от аудитора полноты сохранена: его отчёт не читался. Production code и repository tests аудитором не изменялись.
+Прочитано полное [Task35](tasks/0035-execution-contracts.md), текущие prepared boundary, typed/policy/raw/stream builders, registry execution, override/async paths, ResultCache/JSONResultCodec, OperationProfile, MemoryOperationStore, reconciliation port, durable filejournal adapter и соответствующие regression/fault tests. Независимость от аудитора полноты сохранена: его отчёт не читался. Production code и repository tests аудитором не изменялись.
 
 Четыре сценария воспроизведены через публичный API внешней Go-программой `/private/tmp/toolsy-audit-proof.go` командой `go run /private/tmp/toolsy-audit-proof.go` (exit 0). Это adversarial evidence ошибок, не принятие полной suite. Пользовательские untracked MCP-файлы не менялись. Workspace MCP build conflict и отсутствие финального all-module gate остаются ограничениями; аудит не подтверждает protocol profiles условных карточек, которые не реализованы. Race/lint PASS предыдущего запуска не использовался как доказательство отсутствия ошибок.
 

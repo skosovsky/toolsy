@@ -6,7 +6,7 @@ repeated checks; this report does not claim a fresh post-refresh audit.
 
 ## Current verdict
 
-Review covers the full `.cursor/docs/task35.md`, fresh read-only issue [#3](https://github.com/skosovsky/toolsy/issues/3), all121 matrix IDs, implementation/assertions, public contracts, examples, migrations and conditional activation. Matrix status is not evidence. Fresh issue is OPEN, updatedAt2026-10-03T16:14:44Z, comments empty. No source/task scope edits, release or GitHub mutation performed.
+Review covers the full [Task35](tasks/0035-execution-contracts.md), fresh read-only issue [#3](https://github.com/skosovsky/toolsy/issues/3), all 121 matrix IDs, implementation/assertions, public contracts, examples, migrations and conditional activation. Matrix status is not evidence. Fresh issue is OPEN, updatedAt2026-10-03T16:14:44Z, comments empty. No source/task scope edits, release or GitHub mutation performed.
 
 - Requirement accounting: **121/121 = 100%**.
 - Active implementation: **66/67 = 98.51%**; partial0, pending0, accepted-deviation1, missing0, rejected0. No denominator reduction: historical ARCH-10 remains one of67.
@@ -104,7 +104,7 @@ If current candidate changes after this review, recheck affected assertions and 
 | DELIVERY-02 | implemented | Parent direct latest authoritative make test93922 exit0 PASS all modules after last canonical test literal, no exclusions; preflight90040 exit0 PASS. Independent full root race PASS, latest full MCP delta PASS36.105s, exact final HTTP test race/count3 PASS1.365s. |
 | DELIVERY-03 | implemented | Parent direct latest full lint87586 terminal exit0: EVERY module0issues, declared Go1.26.3 + pinned runner/rules unchanged. Isolated writable cache/parallel runner controls are not test/module/rule exclusions. Prior export-format/cache/lock/style failures not mislabelled PASS. |
 | DELIVERY-04 | implemented | Two completed fresh independent whole-candidate reviews plus final-delta rechecks. Correctness current final literal verdict PASS independently read as delivery completion only; this review reads code/assertions and runs root/MCP/last exact HTTP proof. No old snapshot substituted and no second-auditor code analysis copied. |
-| DELIVERY-05 | implemented | Independently reviewed all121 IDs against task/issue/code/assertions/docs/activation, computed active66/67 separately from accounting121/121 and migration197/197. Accepted-deviation/deferred not counted implemented; accepted67/67 is separate from implemented66/67. This report supplies current evidence. |
+| DELIVERY-05 | implemented | Independently reviewed all 121 IDs against task/issue/code/assertions/docs/activation, computed active66/67 separately from accounting121/121 and migration197/197. Accepted-deviation/deferred not counted implemented; accepted67/67 is separate from implemented66/67. This report supplies current evidence. |
 | DELIVERY-06 | implemented | task35-activation.md перечисляет consumers/measurement evidence, activation и remaining scope TLS003–007; 54 rows deferred, rejected нет. |
 | DELIVERY-07 | implemented | Ни release, ни issue closing не выполнялись; оба требуют отдельной explicit команды. |
 | X-01 | implemented | CanonicalInputNormativeFixtures читает canonical-inputs.json и actual builders: raw >2^53 exact, raw1.0 lexical preserved, missing vs null, typed int64 exact, host missing/null→10 and explicit0 retained; exact byte assertions, binder once; independent race PASS. |
