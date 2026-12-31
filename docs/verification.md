@@ -136,7 +136,7 @@ copied recipe is required.
 
 Docker integration requires a local Linux Docker daemon with mandatory cgroup
 controls, access to the test workspace, and six runtime images. Run the digest-pinned
-Docker pulls in [CI](../.github/workflows/ci.yml) before selecting integration.
+Docker pulls in [the shared image script](../scripts/docker-images.sh) before selecting integration.
 The profile checks both the current defaults and the previous Bash, Node and
 Python lines via explicit image mappings. Missing prerequisites fail the selected tests. These images
 provide sandbox interpreters; the sandbox itself needs no host Python/PDF installation.
@@ -159,11 +159,13 @@ Infrastructure reference: ragy commit `7baab34bdde64f1f6b1b99e89ab66d0b072fc6c5`
 ## Local CI for committed HEAD
 
 Use a clean main checkout with Docker (Linux containers), act 0.2.97, Bash,
-Python 3.10+ and Go 1.27.5. Run `make setup`, then `make ci-local`.
+Python 3.10+ and Go 1.27.5. Run `bash scripts/install.sh` from a trusted checkout,
+then `make ci-local`. See [installation and readiness](installation.md).
+The installer runs a separate compile-only warmup workflow. For the working
+tree use `make check-local` on the native self-hosted act runner.
 The target clones HEAD without ignored files and uses an empty home and empty
 env, secret and variable files. It runs only .github/workflows/ci.yml with
-catthehacker/ubuntu:act-latest on native linux/arm64 or linux/amd64. Pull that image before the
-first run. Record its Docker image ID. The runner needs network access for
+catthehacker/ubuntu:act-latest on native linux/arm64 or linux/amd64. The installer pulls a missing runner image and prints its ID. The runner needs network access for
 actions, public modules and six sandbox images, plus a local Docker socket.
 The runner uses Docker --init to reap orphaned guest processes during host tests.
 Use a disposable Docker host with no production credentials.
