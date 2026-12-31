@@ -64,6 +64,7 @@ type options struct {
 	client              Client
 	clientSet           bool
 	developmentFallback bool
+	ociRuntime          *string
 }
 
 // WithDevelopmentCgroupFallback allows trusted development code on daemons

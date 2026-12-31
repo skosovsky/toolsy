@@ -7,13 +7,35 @@ example `/private/tmp` on Docker Desktop). Remote daemons are outside this
 backend's filesystem contract. Injected clients must preserve that contract.
 Images must already exist; image acquisition and image trust belong to the host.
 
+## Runtime selection and diagnostics
+
+The host can select a registered OCI runtime by Docker name. To request gVisor,
+install and register runsc on the daemon first. A missing runtime fails before
+workspace creation. A failed start never triggers a retry with runc.
+
+```go
+sb, err := docker.New(docker.WithOCIRuntime("runsc"))
+if err != nil { return err }
+caps, err := sb.Capabilities(ctx)
+if err != nil { return err }
+if !caps.Ready { return fmt.Errorf("Docker requirements missing %v", caps.Missing) }
+```
+
+Without an explicit option, Toolsy uses the daemon's reported default runtime.
+Injected clients must report the default and registered names. The diagnostic
+query uses Docker Info only. It lists runtime names, cgroup version, driver,
+support for resource controls, any active development exception and unmet
+requirements. It cannot attest to the runtime binary, image or actual enforcement.
+Every Run repeats the check. The host must control daemon configuration and
+verify the selected runtime on its deployment target.
+
 ## Default production profile
 
 `DefaultPolicy()` selects 256 MiB memory without swap, one CPU (100000 microseconds
 per 100ms), 64 PIDs, 32 MiB `/tmp`, 32 MiB shared memory, 64 MiB input bytes (including filenames), at most 256 input files, and
 8 MiB output bytes **per stream**. `WithPolicy` overrides positive bounds;
 unrestricted zero bounds are rejected. At each run the daemon must report
-Linux, exactly one built-in seccomp profile (`name=seccomp,profile=builtin`), memory, swap, CPU-period/quota and PID enforcement support or the run refuses.
+Linux, cgroup v2 with a driver, exactly one built-in seccomp profile (`name=seccomp,profile=builtin`), memory, swap, CPU-period/quota and PID enforcement support or the run refuses.
 
 | Capability | Enforced mechanism |
 | --- | --- |

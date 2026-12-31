@@ -579,6 +579,10 @@ func muxLogs(stdout, stderr string) []byte {
 func (m *mockClient) Info(context.Context, client.InfoOptions) (client.SystemInfoResult, error) {
 	return client.SystemInfoResult{Info: system.Info{
 		OSType:          "linux",
+		CgroupDriver:    "systemd",
+		CgroupVersion:   "2",
+		DefaultRuntime:  "runc",
+		Runtimes:        map[string]system.RuntimeWithStatus{"runc": {}},
 		SecurityOptions: []string{"name=seccomp,profile=builtin"},
 		MemoryLimit:     true,
 		SwapLimit:       true,

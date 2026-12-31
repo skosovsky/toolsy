@@ -316,6 +316,7 @@ func TestDevelopmentCgroupFallback(t *testing.T) {
 				strings.TrimSuffix(cli.createdHostConfig.Binds[0], ":/workspace:ro"),
 				true,
 			)
+			want.Runtime = "runc"
 			if tc.driver == "none" {
 				want.Resources = container.Resources{}
 			}

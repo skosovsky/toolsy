@@ -72,6 +72,7 @@ type Sandbox struct {
 	policy              Policy
 	workspaceRoot       string
 	developmentFallback bool
+	ociRuntime          string
 }
 
 // New creates a Docker-backed sandbox.
@@ -83,6 +84,7 @@ func New(opts ...Option) (*Sandbox, error) {
 		clientSet:           false,
 		workspaceRoot:       "",
 		developmentFallback: false,
+		ociRuntime:          nil,
 	}
 	for _, opt := range opts {
 		if opt == nil {
@@ -91,6 +93,13 @@ func New(opts ...Option) (*Sandbox, error) {
 		opt(&o)
 	}
 
+	var ociRuntime string
+	if o.ociRuntime != nil {
+		ociRuntime = *o.ociRuntime
+		if !runtimeName.MatchString(ociRuntime) {
+			return nil, errors.New("docker sandbox: invalid OCI runtime name")
+		}
+	}
 	if o.policy.MemoryBytes <= 0 || o.policy.CPUQuota <= 0 || o.policy.PIDs <= 0 || o.policy.TmpBytes <= 0 ||
 		o.policy.OutputBytes <= 0 ||
 		o.policy.InputBytes <= 0 || o.policy.MaxFiles <= 0 || o.policy.LogTimeout <= 0 {
@@ -126,6 +135,7 @@ func New(opts ...Option) (*Sandbox, error) {
 		policy:              o.policy,
 		workspaceRoot:       o.workspaceRoot,
 		developmentFallback: o.developmentFallback,
+		ociRuntime:          ociRuntime,
 	}, nil
 }
 
@@ -167,16 +177,16 @@ func (s *Sandbox) Run(ctx context.Context, req exectool.RunRequest) (result exec
 		return exectool.RunResult{}, fmt.Errorf("%w: %s", exectool.ErrUnsupportedLanguage, req.Language)
 	}
 
-	systemInfo, err := s.client.Info(ctx, client.InfoOptions{})
+	caps, err := s.Capabilities(ctx)
 	if err != nil {
-		return result, classifySetupError(ctx, err, "daemon capabilities")
+		return result, err
 	}
-	info := systemInfo.Info
-	enforceCgroups := info.CgroupDriver != "none"
-	bounds := info.MemoryLimit && info.SwapLimit && info.CPUCfsPeriod && info.CPUCfsQuota && info.PidsLimit
-	if info.OSType != "linux" || !daemonSeccomp(info.SecurityOptions) ||
-		(enforceCgroups && !bounds) || (!enforceCgroups && !s.developmentFallback) {
-		return result, fmt.Errorf("%w: daemon cannot enforce mandatory sandbox policy", exectool.ErrSandboxFailure)
+	if !caps.Ready {
+		return result, fmt.Errorf(
+			"%w: daemon cannot enforce mandatory sandbox policy: %s",
+			exectool.ErrSandboxFailure,
+			strings.Join(caps.Missing, ", "),
+		)
 	}
 	workspace, err := s.materializeWorkspace(ctx, req, runtime)
 	if err != nil {
@@ -204,7 +214,8 @@ func (s *Sandbox) Run(ctx context.Context, req exectool.RunRequest) (result exec
 
 	var create client.ContainerCreateOptions
 	create.Config = &cfg
-	create.HostConfig = hostConfig(s.policy, workspace, enforceCgroups)
+	create.HostConfig = hostConfig(s.policy, workspace, caps.CgroupLimitsSupported)
+	create.HostConfig.Runtime = caps.Runtime
 	created, err := s.client.ContainerCreate(ctx, create)
 	if strings.TrimSpace(created.ID) == "" {
 		missing := errors.New("no container ID returned")

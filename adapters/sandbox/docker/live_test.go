@@ -5,6 +5,7 @@ package docker
 import (
 	"context"
 	"os"
+	"slices"
 	"testing"
 	"time"
 
@@ -130,4 +131,31 @@ print('restrictions-ok')`
 		// Assert.
 		require.ErrorIs(t, err, exectool.ErrSandboxFailure)
 	})
+}
+
+func TestIntegrationDockerOCIRuntime(t *testing.T) {
+	// Arrange. Ask Docker for an explicit runtime, preferring gVisor when installed.
+	opts, _ := integrationOptions(t, WithWorkspaceRoot(t.TempDir()))
+	probe, err := New(opts...)
+	require.NoError(t, err)
+	caps, err := probe.Capabilities(t.Context())
+	require.NoError(t, err)
+	name := caps.Runtime
+	if slices.Contains(caps.Runtimes, "runsc") {
+		name = "runsc"
+	}
+	t.Logf("explicit runtime %s", name)
+	sb, err := New(append(opts, WithOCIRuntime(name))...)
+	require.NoError(t, err)
+	// Act.
+	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
+	defer cancel()
+	result, err := sb.Run(
+		ctx,
+		exectool.RunRequest{Language: "python", Code: "import os; assert os.getuid() == 65534; print('runtime-ok')"},
+	)
+	// Assert.
+	require.NoError(t, err)
+	require.Equal(t, 0, result.ExitCode, result.Stderr)
+	require.Equal(t, "runtime-ok\n", result.Stdout)
 }
