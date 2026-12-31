@@ -1,7 +1,7 @@
 ---
 id: 0073
 title: "Обязательная Markdown-задача для каждого изменения библиотеки"
-status: in-progress
+status: done
 priority: high
 created: 2026-12-31
 ---
@@ -14,3 +14,6 @@ created: 2026-12-31
 
 ## Критерии готовности
 Проверить соответствие правилам docs/README.md и применить порядок к следующим задачам.
+
+## Заметки
+[Правило](https://github.com/skosovsky/toolsy/commit/72a1eb1b4290a7fffad5385d05106ca1219d2589) согласовано с docs/README.md. Задачи 0074–0076 созданы до изменения кода.
