@@ -60,3 +60,30 @@ Backend quotas and isolation differ: see the [capability matrix](../adapters/san
 Execution, collection and cleanup follow the [result contract](../docs/sandbox-result-contract.md).
 The host owns approval, durable operation recording and reconciliation of unknown effects;
 `journal_integration_test.go` exercises a collection failure after an external effect with the file journal.
+
+## Sharing a budget across sandboxes
+
+Create one budget per process or tenant and pass only its wrapped sandboxes to
+`exectool.New`. A call reserves one slot and the full host-selected cost of the
+backend until Run returns, including synchronous cleanup. The example assumes
+`sb` is a configured Docker sandbox and admits at most four default containers.
+
+```go
+budget, err := exectool.NewBudget(4, exectool.Resources{
+    MemoryBytes: 1 << 30,
+    CPUQuota:    400000,
+    PIDs:        256,
+})
+if err != nil { return err }
+limited, err := budget.Wrap(sb, sb.Reservation())
+if err != nil { return err }
+tool, err := exectool.New(limited)
+```
+
+All costs and limits must be positive. CPU quota is measured in microseconds
+per 100 ms. If any dimension is full, Run returns `ErrBudgetExceeded` immediately
+without dispatch. For other backends, supply the reservation explicitly.
+Callers sharing a budget must use the same units and account for any runtime
+overhead. The budget does not measure consumption, replace cgroups, coordinate
+replicas or track leaked resources after Run returns. Reconcile cleanup failures
+before admitting more work on an affected host.

@@ -634,3 +634,9 @@ func (s *Sandbox) validateInput(req exectool.RunRequest) error {
 	}
 	return nil
 }
+
+// Reservation returns the configured per-run cost for an exectool.Budget.
+// It remains an estimate when development mode runs without cgroups.
+func (s *Sandbox) Reservation() exectool.Resources {
+	return exectool.Resources{MemoryBytes: s.policy.MemoryBytes, CPUQuota: s.policy.CPUQuota, PIDs: s.policy.PIDs}
+}

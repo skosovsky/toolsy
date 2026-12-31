@@ -171,3 +171,10 @@ v0.8.2 and go-winio v0.6.4 are selected. The latter was cross-built for Windows.
 The same suite passed with gRPC v1.86.0 and typeurl/v2 v2.3.0 selected in a
 separate module file. Neither package is built by this adapter. After tidy,
 containerd/errdefs/pkg v0.3.0 supplies their graph-only requirements.
+
+## Shared capacity
+
+Use [exectool.NewBudget](../../../exectool/README.md#sharing-a-budget-across-sandboxes)
+to share capacity across instances. Pass `sb.Reservation()` to `budget.Wrap` to
+use the final configured memory, CPU quota and PID limits for each reservation.
+Choose additional headroom for the daemon, runtime and other host workloads.

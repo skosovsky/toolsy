@@ -325,3 +325,16 @@ func TestDevelopmentCgroupFallback(t *testing.T) {
 		})
 	}
 }
+
+func TestReservationMatchesConfiguredPolicy(t *testing.T) {
+	// Arrange.
+	policy := DefaultPolicy()
+	policy.PIDs = 23
+	policy.CPUQuota = 50000
+	sb, err := New(WithClient(&mockClient{}), WithPolicy(policy), WithMemoryLimit(12345678))
+	require.NoError(t, err)
+	// Act.
+	cost := sb.Reservation()
+	// Assert.
+	require.Equal(t, exectool.Resources{MemoryBytes: 12345678, CPUQuota: policy.CPUQuota, PIDs: 23}, cost)
+}
