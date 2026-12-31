@@ -131,3 +131,8 @@ ci-local:
 ## make check-published    Test minimum and current peers against released Toolsy
 check-published:
 	@python3 scripts/check-published.py
+
+.PHONY: check-local
+## make check-local        Run make check on the trusted working tree via native act
+check-local:
+	@bash scripts/check-local.sh

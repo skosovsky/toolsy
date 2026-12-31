@@ -20,7 +20,8 @@ unsigned_git checkout -q --detach "$sha"
 unsigned_git remote set-url origin https://github.com/skosovsky/toolsy.git
 mkdir "$tmp/home" "$tmp/integration"
 if [[ ${1:-} == --warm ]]; then
-    python3 "$helper" run "$tmp/home" "$tmp/integration" push -W scripts/warm.yml
+    python3 "$helper" run "$tmp/home" "$tmp/integration" push -W scripts/warm.yml 2>&1 | tee "$tmp/warm.log"
+    grep -Fq "Job succeeded" "$tmp/warm.log" || { echo "Warm job did not complete" >&2; exit 1; }
     exit 0
 fi
 result=0

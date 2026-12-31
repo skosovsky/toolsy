@@ -61,7 +61,8 @@ if [[ "$mode" == --full ]]; then
   python3 scripts/act_env.py runner
   bash scripts/docker-images.sh warm
   bash scripts/local-ci.sh --warm
-  python3 scripts/act_env.py fingerprint >.tools/install.sha256
+  stamp=$(python3 scripts/act_env.py fingerprint)
+  printf '%s\n' "$stamp" >.tools/install.sha256
 fi
 python3 scripts/act_env.py check
 bash scripts/docker-images.sh check

@@ -1,0 +1,11 @@
+name: Toolsy working tree
+on: push
+jobs:
+  check:
+    runs-on: self-hosted
+    steps:
+      - name: Check the trusted checkout on its native OS
+        run: |
+          cd "$TOOLSY_CHECKOUT"
+          source scripts/env.sh
+          make check

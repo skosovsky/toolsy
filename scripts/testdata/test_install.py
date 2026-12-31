@@ -45,11 +45,39 @@ class TestInstall(unittest.TestCase):
             with self.assertRaises(ValueError):
                 act_env.environment("/empty", "unix:///var/run/docker.sock")
 
+    def test_desktop_runner(self):
+        host = "unix:///Users/dev/.docker/run/docker.sock"
+        with (patch.dict(os.environ, {"PATH": "/bin", "DOCKER_HOST": host}, clear=True),
+              patch.object(act_env, "installed", return_value=True),
+              patch.object(act_env, "daemon", return_value=("arm64", "systemd")),
+              patch.object(act_env, "runner"),
+              patch.object(act_env.platform, "system", return_value="Darwin"),
+              patch.object(os, "execve") as execute):
+            act_env.run("/empty", "/private/tmp/mount", "push")
+            _, args, env = execute.call_args.args
+            self.assertEqual(env["DOCKER_HOST"], host)
+            self.assertEqual(args[args.index("--container-daemon-socket")+1], "unix:///var/run/docker.sock")
+            self.assertEqual(args[args.index("--container-architecture")+1], "linux/arm64")
+            self.assertIn("TOOLSY_DEV_NO_CGROUPS=0", args)
+            self.assertIn("toolsy-act-", args[args.index("--container-options")+1])
+
+    def test_no_implicit_fallback(self):
+        with (patch.dict(os.environ, {"PATH": "/bin", "DOCKER_HOST": "unix:///var/run/docker.sock"}, clear=True),
+              patch.object(act_env, "installed", return_value=True),
+              patch.object(act_env, "daemon", return_value=("amd64", "none")),
+              patch.object(os, "execve") as execute):
+            with self.assertRaisesRegex(ValueError, "cgroups"):
+                act_env.run("/empty", "/tmp/mount", "push")
+            execute.assert_not_called()
+
     def test_pins(self):
         version = subprocess.check_output(["awk", '$1=="go"{print $2;exit}', "go.mod"],
                                           cwd=ROOT, text=True).strip()
         workflow = (ROOT / ".github/workflows/ci.yml").read_text()
         self.assertIn(f"GO_VERSION: '{version}'", workflow)
+        for system in ("Linux", "Darwin"):
+            for machine in ("x86_64", "arm64"):
+                self.assertIn(f"{version}-{system}-{machine})", (ROOT / "scripts/setup.sh").read_text())
         for line in (ROOT / "scripts/warm.yml").read_text().splitlines():
             if "uses: actions/" in line:
                 self.assertIn(line.strip(), workflow)

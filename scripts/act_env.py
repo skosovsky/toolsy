@@ -126,6 +126,7 @@ def fingerprint():
     digest = hashlib.sha256()
     paths = [Path(p) for p in ("Makefile", ".github/workflows/ci.yml", "scripts/warm.yml",
                                   "scripts/act_env.py", "scripts/install.sh", "scripts/env.sh",
+                                  "scripts/bootstrap-linux.sh", "scripts/check-local.sh", "scripts/check-local.yml",
                                   "scripts/setup.sh", "scripts/docker-images.sh",
                                   "scripts/local-ci.sh", "scripts/warm-go.sh")]
     for module in output("make", "--no-print-directory", "-s", "modules").splitlines():
@@ -152,6 +153,8 @@ def run(home, integration, *args):
     runner(arch, False)
     # Linux Go caches belong to this checkout and daemon, never to the macOS toolchain.
     volume = cache(arch)
+    if any(ch.isspace() for ch in integration + volume):
+        raise ValueError("act requires a mount path without spaces. Set TMPDIR=/tmp and check the cache path")
     mounts = f"--init -v {integration}:{integration} -v {volume}:/var/tmp/toolsy-cache"
     guest = {k: v for k, v in env.items() if k.lower().endswith("_proxy")}
     guest.update(TOOLSY_ACT_TMP=integration, TOOLSY_DEV_NO_CGROUPS=dev,
